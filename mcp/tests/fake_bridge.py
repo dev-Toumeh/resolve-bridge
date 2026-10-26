@@ -15,7 +15,12 @@ class FakeBridge:
     def call(self,op,args,timeout,quiet=False):
         self.calls.append((op,args,timeout))
         if op=="fusion_run":
-            code=args.get("run","")
+            # Strict like the real bridge: run must be Lua code (sent as "@lua:<file>"),
+            # plain text arrives as a string and the bridge refuses it.
+            run=args.get("run","")
+            if not run.startswith("@lua:") or not Path(run[5:]).is_file():
+                return {"ok":False,"error":"args.run: a function(ctx)"}
+            code=Path(run[5:]).read_text()
             if "samples=rows" in code:
                 return {"ok":True,"result":{"tool":"X","input":"Y","samples":[{"frame":1,"value":0},{"frame":2,"value":1}]}}
             if "inputs=ins,outputs=outs" in code: return {"ok":True,"result":{"inputs":[],"outputs":[]}}

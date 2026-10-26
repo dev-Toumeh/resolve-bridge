@@ -61,7 +61,8 @@ def test_lock_busy_message(tmp_path,monkeypatch):
 def test_edits_are_backed_up_before_call(tmp_path,monkeypatch):
     fake=setup_fake(tmp_path,monkeypatch)
     monkeypatch.setattr(server.bridge,"backup",lambda op: fake.calls.append(("backup",{"op":op},0)))
+    lua=tmp_path/"noop.lua"; lua.write_text("function(ctx) end")
     for op in server.bridge.EDIT_OPS:
-        args={"settings":{"TargetDir":"/tmp"},"confirm":True,"frame":1,"job":"j","paths":[],"run":"return function(ctx) end","tool":"T","input":"Size","keys":{}}
+        args={"settings":{"TargetDir":"/tmp"},"confirm":True,"frame":1,"job":"j","paths":[],"run":"@lua:"+str(lua),"tool":"T","input":"Size","keys":{}}
         server._call(op,args)
     assert {args["op"] for name,args,_ in fake.calls if name=="backup"} == server.bridge.EDIT_OPS

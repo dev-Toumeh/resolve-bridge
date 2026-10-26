@@ -75,6 +75,16 @@ DOCS = {
 }
 REQUIRED = {"marker_add":{"frame"},"media_import":{"paths"},"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"},"render_add":{"settings"},"render_delete":{"job"}}
 
+def _run_lua(code, item="main"):
+    """Lua function text sent as code (via a temp .lua file and "@lua:"), the way
+    the bridge needs it: plain text arrives as a string and the bridge refuses it."""
+    tmp=tempfile.NamedTemporaryFile("w",suffix=".lua",encoding="utf-8",delete=False)
+    try:
+        tmp.write(code); tmp.close()
+        return _call("fusion_run", {"run":"@lua:"+tmp.name,"item":item})
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
 def register(name, fields):
     params=[]; annotations={}
     for field, typ in fields.items():
@@ -103,13 +113,13 @@ def register(name, fields):
         if name == "sample":
             if a.get("step",1)<=0 or a["end"] < a["start"]: raise ValueError("sample requires step > 0 and end >= start")
             code=bridgecli.make_lua("sample", {"tool":a["tool"],"input_id":a["input_id"],"start":a["start"],"end":a["end"],"step":a.get("step",1)})
-            result=_call("fusion_run", {"run":code,"item":a.get("item","main")})
+            result=_run_lua(code, a.get("item","main"))
             vals=[r["value"] for r in result["samples"]]; diffs=[abs(vals[i+1]-vals[i]) for i in range(len(vals)-1)]
             median=statistics.median(diffs) if diffs else 0
             result["jumpCheck"]={"largestOneFrameStep":max(diffs) if diffs else 0,"atFrame":a["start"]+diffs.index(max(diffs))+1 if diffs else None,"medianStep":median,"ratioToMedian":(max(diffs)/median if median else None) if diffs else None}
             return result
         if name == "links":
-            result=_call("fusion_run", {"run":bridgecli.make_lua("links",a),"item":a.get("item","main")}); return result
+            return _run_lua(bridgecli.make_lua("links",a), a.get("item","main"))
         if name == "still":
             result=_call(name,a)
             if result.get("path"):
