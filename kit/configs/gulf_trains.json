@@ -9,7 +9,42 @@
     "track_W_screen_px": 32,
     "z": 0.00106
   },
+  "country_overlays": {
+    "UAE": {
+      "close_distance": 0.95,
+      "sau_reference_distance": 1.3,
+      "homography_reference_distance": 2.53,
+      "vertical_fov_degrees": 19.2642683071402,
+      "z": 0.00106,
+      "city_template": "uae_codex_20261026/live_sau_template.comp",
+      "timing_status": "placeholder: confirm reveal 1660-1720 and city pops with user"
+    },
+    "OMN": {
+      "close_distance": 0.95,
+      "sau_reference_distance": 1.3,
+      "homography_reference_distance": 2.53,
+      "vertical_fov_degrees": 19.2642683071402,
+      "z": 0.00106,
+      "city_template": "uae_codex_20261026/live_sau_template.comp",
+      "timing_status": "placeholder: confirm reveal 1740-1800 and city pops"
+    }
+  },
   "lines": [
+    {
+      "country": "UAE",
+      "name": "Etihad",
+      "key": "uae",
+      "route_geojson": "uae/uae_etihad_railway.geojson",
+      "colour": [0.65, 0.24, 0.85],
+      "reveal": [1660, 1720],
+      "cleanup": {"step_px": 0.05, "sigma_px": 0.25, "simplify_px": 0.01}
+    },
+    {
+      "country": "OMN", "name": "Hafeet", "key": "hafeet",
+      "route_geojson": "oman/hafeet_railway.geojson",
+      "colour": [1, 0.65, 0.05], "reveal": [1740, 1800],
+      "cleanup": {"step_px": 0.05, "sigma_px": 0.25, "simplify_px": 0.01}
+    },
     {
       "name": "North",
       "key": "north",
@@ -68,6 +103,48 @@
     }
   ],
   "cities": [
+    {
+      "country": "UAE", "name": "AlGhuwaifat", "arabic": "الغويفات",
+      "line": "uae", "lonlat": [51.62, 24.11], "pop": 1670,
+      "anchor_file": "uae_codex_20261026/build/uae/city_alghuwaifat.json",
+      "placement": {"offset": [180, -180]}
+    },
+    {
+      "country": "UAE", "name": "AbuDhabi", "arabic": "أبوظبي",
+      "line": "uae", "lonlat": [54.37, 24.45], "pop": 1683,
+      "anchor_file": "uae_codex_20261026/build/uae/city_abudhabi.json",
+      "placement": {"offset": [0, -180]}
+    },
+    {
+      "country": "UAE", "name": "Dubai", "arabic": "دبي",
+      "line": "uae", "lonlat": [55.27, 25.20], "pop": 1696,
+      "anchor_file": "uae_codex_20261026/build/uae/city_dubai.json",
+      "placement": {"offset": [0, 180]}
+    },
+    {
+      "country": "UAE", "name": "Fujairah", "arabic": "الفجيرة",
+      "line": "uae", "lonlat": [56.32, 25.16], "pop": 1710,
+      "anchor_file": "uae_codex_20261026/build/uae/city_fujairah.json",
+      "placement": {"offset": [-180, -180]}
+    },
+    {
+      "country": "OMN", "name": "Sohar", "arabic": "صحار",
+      "line": "hafeet", "lonlat": [56.692, 24.505], "pop": 1750,
+      "anchor_file": "oman_codex_20261026/build/omn/city_sohar.json",
+      "placement": {"offset": [0, 180]}
+    },
+    {
+      "country": "OMN", "name": "AlBuraimi", "arabic": "البريمي",
+      "line": "hafeet", "lonlat": [55.793, 24.250], "pop": 1770,
+      "anchor_file": "oman_codex_20261026/build/omn/city_alburaimi.json",
+      "placement": {"offset": [-180, 180]}
+    },
+    {
+      "country": "OMN", "name": "AlAin", "arabic": "العين",
+      "line": "hafeet", "lonlat": [55.760, 24.220], "pop": 1790,
+      "anchor_file": "oman_codex_20261026/build/omn/city_alain.json",
+      "placement": {"offset": [180, -180]}
+    },
     {
       "name": "Ahsa",
       "arabic": "\u0627\u0644\u0623\u062d\u0633\u0627\u0621",

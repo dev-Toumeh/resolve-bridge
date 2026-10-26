@@ -11,3 +11,29 @@ Start a video by copying `configs/gulf_trains.json`. Set `map_package` and `data
 Build order is tracks, cities, trains, then camera. Inspect the generated groups and outputs in Resolve: confirm line alignment and reveal timing, city dots/labels/leader placement, train direction and station timing, and camera continuity. Resolve is not needed by this offline builder.
 
 The kit includes copies of the generator templates, so a build does not depend on editing or importing the legacy scripts.
+
+## Separate country overlays
+
+Lines/cities without `country` keep the existing Saudi behavior. A line with
+`country: "UAE"` builds a separate `uae/tracks.setting` (`UAE_Tracks`, containing
+`UAE_Etihad_Rail`) at its own crop and scale. It does not go into `tracks.setting`
+or replace Saudi tools. `country_overlays.UAE` specifies `close_distance`,
+`sau_reference_distance`, `vertical_fov_degrees`, and a `city_template` path
+relative to `data_dir`. The size factor is close/reference distance.
+
+The city template is a native live composition export, not an old generated
+city. UAE clones preserve its user-corrected typography, dot Z, native tools,
+and camera-roll expressions. Each city gets one scene output; `placement.offset`
+is in reference-size pixels. `anchor_file` lets camera-story lookup read a city
+anchor from a country build directory; adding anchors does not apply camera keys.
+
+The country build writes `validation.json`: path cleanup, prospective framing,
+stroke-width estimates (pinhole and measured homography), label boxes and overlap
+checks. The framing is **a calculation, not a rendered UAE camera preview**.
+Build to a new output directory to avoid replacing previous generated artifacts.
+The existing Saudi live `generators/stroke_tracks/build.lua` must NOT be used to
+apply the country output: it replaces Saudi tracks. The delegated UAE third
+attempt was applied and saved in `gulf_trains` on 2026-10-26, with numeric
+reveal/pop readback and original-graph preservation verified. Its complete
+close-up visual layout still needs checking when the UAE camera shot is set;
+see the delegated UAE task report. Do not paste again over existing UAE groups.

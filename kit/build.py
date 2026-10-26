@@ -2,6 +2,7 @@
 """Build Fusion map overlays from one JSON video configuration."""
 import argparse, importlib.util, json, sys, re
 from pathlib import Path
+from uae_native import build_country
 
 KIT = Path(__file__).resolve().parent
 ROOT = KIT.parent
@@ -26,7 +27,8 @@ def build(config_path, out):
     # Clean route GeoJSON into per-build path JSON using the configured map and cleanup values.
     smooth = load('kit_smooth_paths', ROOT / 'generators/smooth_paths.py')
     smooth.MAP_PACKAGE = map_package
-    smooth.LINES = {x['key']: data_dir / x['route_geojson'] for x in cfg['lines']}
+    primary_lines = [x for x in cfg['lines'] if x.get('country', 'SAU') == 'SAU']
+    smooth.LINES = {x['key']: data_dir / x['route_geojson'] for x in primary_lines}
     for field, attr in {'km_per_px':'KM_PER_PX','step_px':'STEP_PX','spur_km':'SPUR_KM','loop_touch_px':'LOOP_TOUCH_PX','loop_min_px':'LOOP_MIN_PX','loop_max_px':'LOOP_MAX_PX','sigma_px':'SIGMA_PX','hook_max_px':'HOOK_MAX_PX','end_straight_px':'END_STRAIGHT_PX','snap_px':'SNAP_PX','rmin_px':'RMIN_PX','max_turn_deg':'MAX_TURN_DEG','max_shift_px':'MAX_SHIFT_PX'}.items():
         if field in cfg.get('cleanup', {}): setattr(smooth, attr, cfg['cleanup'][field])
     for key, route_path in smooth.LINES.items():
@@ -36,13 +38,18 @@ def build(config_path, out):
     # Generator templates preserve the established Fusion geometry and key formatting.
     tracks = load('kit_mktracks', DEFAULTS / 'mktracks.py')
     tracks.HERE, tracks.TRACKS = out, out
-    tracks.LINES = [(x['name'], x['key'], tuple(x['colour'])) for x in cfg['lines']]
-    tracks.REVEAL = {x['name']: tuple(x['reveal']) for x in cfg['lines']}
+    tracks.LINES = [(x['name'], x['key'], tuple(x['colour'])) for x in primary_lines]
+    tracks.REVEAL = {x['name']: tuple(x['reveal']) for x in primary_lines}
     tracks.RENDER_W, tracks.RENDER_H = cfg['frame_size']
     tracks.DETAIL_W, tracks.DETAIL_H = cfg['frame_size']
     tracks.main = _with_argv(tracks.main, ['--w-screen', str(cfg['camera_scale']['track_W_screen_px']),
       '--screen-per-detail', str(cfg['camera_scale']['screen_px_per_detail_px']), '--z', str(cfg['camera_scale'].get('z', .00106)), '--out', str(out/'tracks.setting')])
     tracks.main()
+    # Other countries get independent crops/scales and names, never SAU tools.
+    for country in dict.fromkeys(x.get('country', 'SAU') for x in cfg['lines']):
+        if country != 'SAU':
+            build_country(cfg, country, [x for x in cfg['lines'] if x.get('country','SAU') == country],
+                          out, load, _with_argv)
 
     city_path = DEFAULTS / 'mkcity.py'
     city_src = city_path.read_text(encoding='utf-8')
@@ -55,6 +62,8 @@ def build(config_path, out):
     # city filenames are also the train/camera station anchors.
     city_main = city.main
     for item in cfg['cities']:
+        if item.get('country', 'SAU') != 'SAU':
+            continue  # cloned live-native cities were built in build_country
         plc = item['placement']
         argv = [item['name'], item['arabic'], '--line', item['line'], '--lonlat', *map(str,item['lonlat']), '--pop', str(item['pop'])]
         if 'offset' in plc: argv += ['--offset', *map(str,plc['offset'])]

@@ -171,7 +171,15 @@ def main():
                 else:  # its own route: drawn over the same frames
                     length = ease((frames - t0) / (t1 - t0))
             length[-1] = 1.0
-            k = ", ".join(f"[{f}] = {{ {v:.5f}, Flags = {{ Linear = true }} }}" for f, v in zip(frames, length))
+            # Two keys with flat handles at 1/3: the same smoothstep ease, and easy
+            # for the user to retime (user, 2026-10-26: per-frame keys were noise).
+            # A branch's keys sit where its own length leaves 0 and reaches 1.
+            moving = np.nonzero((length > 0) & (length < 1))[0]
+            fa = frames[max(moving[0] - 1, 0)] if len(moving) else t0
+            fb = frames[min(moving[-1] + 1, len(frames) - 1)] if len(moving) else t1
+            h = (fb - fa) / 3
+            k = (f"[{fa}] = {{ 0, RH = {{ {fa + h:.4f}, 0 }}, Flags = {{ Linear = false }} }}, "
+                 f"[{fb}] = {{ 1, LH = {{ {fb - h:.4f}, 1 }}, Flags = {{ Linear = false }} }}")
             body.append(f"\t\t\t\tSAU_{name}_Reveal_{i}_Length = BezierSpline {{ SplineColor = {{ Red = 220, Green = 220, Blue = 220 }}, KeyFrames = {{ {k} }}, }},")
             body.append(f"""\t\t\t\tSAU_{name}_Reveal_{i} = sPolygon {{ NameSet = true, SourceOp = "SAU_{name}_Rail_Edge_{i}", Inputs = {{
 \t\t\t\t\tBorderWidth = Input {{ Value = {1.7 * W / w:.8f}, }},

@@ -12,21 +12,89 @@ sys.path.insert(0, str(ROOT / "bridge"))
 import claude_bridge_client as bridge
 import bridgecli
 from mcp.server.fastmcp import FastMCP
+from mcp.types import Tool as MCPTool
 import safety
 from safety import bridge_lock, timeout_for
 
-mcp = FastMCP("resolve-bridge")
+def _compact_schema(value):
+    """Remove display-only JSON Schema fields repeated for every argument."""
+    if isinstance(value, dict):
+        return {key: _compact_schema(item) for key, item in value.items()
+                if key not in {"title", "default"}}
+    if isinstance(value, list):
+        return [_compact_schema(item) for item in value]
+    return value
+
+
+class _CompactMCPTool(MCPTool):
+    def model_dump(self, *args, **kwargs):
+        kwargs.setdefault("exclude_none", True)
+        return super().model_dump(*args, **kwargs)
+
+
+class CompactFastMCP(FastMCP):
+    async def list_tools(self):
+        return [
+            _CompactMCPTool(
+                name=info.name,
+                title=info.title,
+                description=info.description,
+                inputSchema=_compact_schema(info.parameters),
+                outputSchema=info.output_schema,
+                annotations=info.annotations,
+                icons=info.icons,
+                _meta=info.meta,
+            )
+            for info in self._tool_manager.list_tools()
+        ]
+
+
+mcp = CompactFastMCP("resolve-bridge")
+
+MAX_TOOL_RESULT_CHARS = 20_000
+CAPPED_TOOLS = {"fusion_export", "fusion_tools", "links", "sample"}
+
+
+def _cap_result(result, limit=None):
+    """Bound large MCP replies while leaving ordinary structured replies intact."""
+    limit = MAX_TOOL_RESULT_CHARS if limit is None else limit
+    raw = json.dumps(result, ensure_ascii=False, default=str, separators=(",", ":"))
+    if len(raw) <= limit:
+        return result
+    keep = max(0, limit - 256)
+    while True:
+        omitted = len(raw) - keep
+        capped = {
+            "truncated": True,
+            "contentFormat": "JSON prefix",
+            "content": raw[:keep],
+            "charactersOmitted": omitted,
+            "note": f"truncated, {omitted} more characters; narrow the request",
+        }
+        excess = len(json.dumps(capped, ensure_ascii=False)) - limit
+        if excess <= 0 or keep == 0:
+            return capped
+        keep = max(0, keep - excess)
+
+
+def _tool_result(name, result):
+    return _cap_result(result) if name in CAPPED_TOOLS else result
 
 def _call(op, args):
-    if op == "render_start" and args.get("confirm") is not True:
-        raise ValueError("render_start requires confirm=true")
-    if op == "render_add" and not (args.get("settings") or {}).get("TargetDir"):
-        raise ValueError("render_add needs settings.TargetDir")
-    with bridge_lock():
-        if op == "bridge_status":
-            state = bridge.bridge_state()
-            return {"running": bridge.running(state), "status": state["Status"], "next": state["Next"]}
-        ans = bridge.call(op, args, timeout_for(op))
+    try:
+        if op == "render_start" and args.get("confirm") is not True:
+            raise ValueError("render_start requires confirm=true")
+        if op == "render_add" and not (args.get("settings") or {}).get("TargetDir"):
+            raise ValueError("render_add needs settings.TargetDir")
+        with bridge_lock():
+            if op == "bridge_status":
+                state = bridge.bridge_state()
+                return {"running": bridge.running(state), "status": state["Status"], "next": state["Next"]}
+            ans = bridge.call(op, args, timeout_for(op))
+    except SystemExit as stop:
+        # The CLI client uses SystemExit for bridge-down and timeout errors. In
+        # an MCP process that would close stdio and strand every later call.
+        raise RuntimeError(str(stop)) from stop
     if not ans.get("ok"):
         raise RuntimeError(ans.get("error", "bridge request failed"))
     return ans.get("result")
@@ -50,28 +118,28 @@ SPECS = {
 }
 # What each tool does and its traps: the text Claude and Codex read when choosing a tool.
 DOCS = {
-"ping": "Check the bridge inside Resolve answers.",
-"info": "Resolve version, open project and timeline (size, fps, start frame).",
-"projects": "Projects in the current Resolve database.", "timelines": "Timelines in the open project.",
-"tracks": "Tracks of a timeline.", "clips": "Clips on one track (type video/audio/subtitle, track number).",
-"markers": "Timeline markers; frames count from the timeline start.", "media": "Media pool folders and clips.",
-"settings": "Project settings (one by name, or all).",
-"marker_add": "Add a timeline marker; frame counts from the timeline start (0 = first frame).",
-"marker_delete": "Delete a marker by frame or by customData.",
-"media_import": "Import files into a media pool bin (created under the root if missing).",
-"fusion_comps": "Fusion compositions of a timeline item.", "fusion_tools": "Every tool in a comp with its links.",
-"read_values": "Safe read of a tool's inputs: only Number/Point/Text/FuID values (others are refused: image/3D reads freeze Resolve).",
-"sample": "An input's value frame by frame plus a jump check (largest one-frame step and where). Use after keying anything.",
-"links": "What feeds a tool and what it feeds.",
-"fusion_export": "Export the whole comp as a .comp file into the bridge mailbox.",
-"fusion_run": "Run Lua `function(ctx) ... end` (code, or a .lua file path) in the comp as ONE undo step; ctx.comp and ctx.args are available. Optional args (dict) are merged into ctx.args; values like @text:<file> and @lua:<file> are expanded by the bridge client. Never GetInput image/3D inputs.",
-"fusion_paste": "Paste .setting text (or a file path) as one undo step; parsed in Lua (bmd.readstring is broken in free 21.1), selection cleared first. Links to another group's outputs are dropped: reconnect with fusion_run.",
-"set_keys": "Key an input: keys {frame: {value, LH:[frame,value], RH:[frame,value]}}; handles ABSOLUTE by default and converted (SetKeyFrames wants relative). Returns readback and the largest one-frame step.",
-"still": "Export one timeline frame as a PNG via the Color page (restores page and playhead); saved in bridge/snaps with a JPEG preview.",
-"render_presets": "Render presets.", "render_jobs": "Render queue.",
-"render_add": "Add a render job (settings.TargetDir required: a folder Resolve can write to; preset optional). Does not start it.",
-"render_status": "Status of a render job.", "render_delete": "Delete a render job.",
-"render_start": "Start rendering; refused unless confirm=true. Only when the user asked for a render.",
+"ping": "Check the Resolve bridge.",
+"info": "Resolve, project, timeline, size and fps.",
+"projects": "List projects.", "timelines": "List timelines.",
+"tracks": "List timeline tracks.", "clips": "List clips on a track.",
+"markers": "List timeline markers.", "media": "List media-pool contents.",
+"settings": "Read project settings.",
+"marker_add": "Add a marker; frame 0 is timeline start.",
+"marker_delete": "Delete a marker by frame or customData.",
+"media_import": "Import paths into a media-pool bin.",
+"fusion_comps": "List an item's Fusion comps.", "fusion_tools": "List comp tools and links.",
+"read_values": "Read Number/Point/Text/FuID only; never read image/3D inputs.",
+"sample": "Sample a Number input and report its largest jump.",
+"links": "List a tool's input/output links.",
+"fusion_export": "Export a comp.",
+"fusion_run": "Run Lua in one undo step. Never GetInput image/3D inputs.",
+"fusion_paste": "Paste settings in one undo step; reconnect external links separately.",
+"set_keys": "Set keys with absolute LH/RH handles; return jump check.",
+"still": "Export one frame plus JPEG preview; restore page/playhead.",
+"render_presets": "List render presets.", "render_jobs": "List render jobs.",
+"render_add": "Add, but do not start, a job. settings.TargetDir is required.",
+"render_status": "Read render status.", "render_delete": "Delete a render job.",
+"render_start": "Start render only when requested; confirm=true is required.",
 }
 REQUIRED = {"marker_add":{"frame"},"media_import":{"paths"},"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"},"render_add":{"settings"},"render_delete":{"job"}}
 
@@ -121,15 +189,15 @@ def register(name, fields):
             vals=[r["value"] for r in result["samples"]]; diffs=[abs(vals[i+1]-vals[i]) for i in range(len(vals)-1)]
             median=statistics.median(diffs) if diffs else 0
             result["jumpCheck"]={"largestOneFrameStep":max(diffs) if diffs else 0,"atFrame":a["start"]+diffs.index(max(diffs))+1 if diffs else None,"medianStep":median,"ratioToMedian":(max(diffs)/median if median else None) if diffs else None}
-            return result
+            return _tool_result(name, result)
         if name == "links":
-            return _run_lua(bridgecli.make_lua("links",a), a.get("item","main"))
+            return _tool_result(name, _run_lua(bridgecli.make_lua("links",a), a.get("item","main")))
         if name == "still":
             result=_call(name,a)
             if result.get("path"):
                 result.update(bridge.keep_still(Path(result["path"])))
             return result
-        return _call(name,a)
+        return _tool_result(name, _call(name,a))
     impl.__name__=name; impl.__doc__=DOCS.get(name, f"Call the Resolve bridge {name} operation.")
     impl.__signature__=inspect.Signature(params, return_annotation=dict)
     impl.__annotations__=annotations
@@ -140,12 +208,12 @@ for tool_name, fields in SPECS.items(): register(tool_name,fields)
 
 @mcp.tool()
 def bridge_status() -> dict:
-    """Report bridge heartbeat and request sequence."""
+    """Bridge heartbeat. Only one bridge session at a time."""
     return _call("bridge_status",{})
 
 @mcp.tool()
 def stills(frames: list[int], item: str="main", sheet: str="") -> dict:
-    """Export several timeline frames (PNG each, via the Color page) and a labelled contact sheet (default: bridge/snaps/sheet-<time>.png)."""
+    """Export frames and a labelled contact sheet."""
     if not sheet:
         import time
         sheet=str(bridge.SNAPS / time.strftime("sheet-%Y%m%d-%H%M%S.png"))

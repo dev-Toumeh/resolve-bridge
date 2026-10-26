@@ -1,5 +1,6 @@
 import fcntl
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sys
@@ -16,6 +17,7 @@ def setup_fake(tmp_path, monkeypatch):
     monkeypatch.setattr(server.bridge,"PREFS",Path(os.environ["CLAUDE_BRIDGE_PREFS"]))
     monkeypatch.setattr(server.bridge,"PROJECTS",Path(os.environ["CLAUDE_BRIDGE_PROJECTS"]))
     monkeypatch.setattr(server.bridge,"bridge_state",fake.state)
+    monkeypatch.setattr(server.bridge,"backup",lambda op: None)
     def fake_call(op,args,timeout,quiet=False):
         if not quiet: server.bridge.backup(op)
         return fake.call(op,args,timeout,quiet)
@@ -57,6 +59,47 @@ def test_lock_busy_message(tmp_path,monkeypatch):
         with pytest.raises(RuntimeError,match="bridge busy"):
             server.ping()
         fcntl.flock(f,fcntl.LOCK_UN)
+
+
+def test_fatal_bridge_error_does_not_kill_server(tmp_path,monkeypatch):
+    setup_fake(tmp_path,monkeypatch)
+    calls=0
+    def fail_once(op,args,timeout,quiet=False):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise SystemExit("no answer within 30 s")
+        return {"ok":True,"result":{"op":op}}
+    monkeypatch.setattr(server.bridge,"call",fail_once)
+    with pytest.raises(RuntimeError,match="no answer"):
+        server.ping()
+    assert server.info() == {"op":"info"}
+
+
+def test_large_tool_results_are_capped(tmp_path,monkeypatch):
+    fake=setup_fake(tmp_path,monkeypatch)
+    monkeypatch.setattr(server,"MAX_TOOL_RESULT_CHARS",500)
+    original=fake.call
+    def large_call(op,args,timeout,quiet=False):
+        if op in {"fusion_tools","fusion_export"}:
+            return {"ok":True,"result":{"rows":["x"*100]*20}}
+        if op == "fusion_run":
+            code=Path(args["run"][5:]).read_text()
+            if "samples=rows" in code:
+                samples=[{"frame":n,"value":n} for n in range(100)]
+                return {"ok":True,"result":{"samples":samples}}
+            if "inputs=ins,outputs=outs" in code:
+                return {"ok":True,"result":{"inputs":["x"*100]*20,"outputs":[]}}
+        return original(op,args,timeout,quiet)
+    fake.call=large_call
+    results=[
+        server.fusion_tools(), server.fusion_export(), server.links(tool="T"),
+        server.sample(tool="T",input_id="Size",start=0,end=99),
+    ]
+    for result in results:
+        assert result["truncated"] is True
+        assert "more characters; narrow the request" in result["note"]
+        assert len(json.dumps(result,ensure_ascii=False)) <= 500
 
 
 def test_edits_are_backed_up_before_call(tmp_path,monkeypatch):

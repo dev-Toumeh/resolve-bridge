@@ -79,7 +79,7 @@ def resolve_story(config_path, story_path):
         u = min(1., max(0., (float(frame)-start)/(end-start))); u = u*u*(3-2*u)
         return along(pts, arc[-1]*u)[0]
 
-    cities = {c['name'].lower(): np.array(load_json(data / f"city_{c['name'].lower()}.json")['station_world'], float) for c in cfg['cities']}
+    cities = {c['name'].lower(): np.array(load_json(data / c.get('anchor_file', f"city_{c['name'].lower()}.json"))['station_world'], float) for c in cfg['cities']}
     sticker_file = data / 'mining_sticker.json'
     sticker = load_json(sticker_file) if sticker_file.exists() else {}
 

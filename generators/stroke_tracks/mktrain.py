@@ -5,6 +5,7 @@
   python3 mktrain.py freight     # SAU_North_Freight: Al-Jalamid -> Ras Al-Khair
   python3 mktrain.py east        # SAU_East_Train: Riyadh -> Al-Ahsa -> Dammam
   python3 mktrain.py haramain    # SAU_Haramain_Train: Makkah -> Jeddah -> Madinah
+  python3 mktrain.py uae         # UAE_Train: Al-Ghuwaifat -> Fujairah
 
 - Route: tracks/north_paths.json (main path Riyadh -> Al-Jalamid,
   branches to Ras Al-Khair and Al-Qurayyat), in satellite_detail px, turned
@@ -62,6 +63,10 @@ KINDS = {
                  appear=788, start=796, hide=1179, route='riyadh-dammam', stations=[], end=973),
     'haramain': dict(group='SAU_Haramain_Train', cars=['train-electric-bullet-a', 'train-electric-bullet-b', 'train-electric-bullet-c'],
                      appear=1181, start=1189, hide=1458, route='makkah-madinah', stations=[], end=1258),
+    # UAE (2026-10-26, user): appears with Al-Ghuwaifat's pop, reaches Fujairah
+    # at its pop peak, gone when Oman starts (2000).
+    'uae': dict(group='UAE_Train', cars=['train-diesel-box-a', 'train-diesel-box-b', 'train-diesel-box-c'],
+                appear=1839, start=1847, hide=2000, route='alghuwaifat-fujairah', stations=[], end=1912),
 }
 
 
@@ -75,6 +80,8 @@ def route(name):
         # from Al-Ahsa to Dammam's station.
         main, direct = paths('east')
         return join(direct, main[near(main, direct[-1]):near(main, station('dammam')) + 1])
+    if name == 'alghuwaifat-fujairah':
+        return paths('uae')[0]
     if name == 'makkah-madinah':
         return paths('haramain')[0]
     main, rak, qur = paths('north')
