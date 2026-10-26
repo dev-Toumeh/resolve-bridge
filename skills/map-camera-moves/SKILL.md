@@ -87,3 +87,26 @@ camera roll, position orbited around their station; never a Transform3D pivot: i
 
 The user refines it. When they correct a camera, add the rule here with the number behind it
 (measure their keys or video, as in section 2) and the date.
+
+## 8. Tools
+
+Turn a timed story into `[frame, target, distance, tilt, roll]` camera beats with
+`python kit/camera_story.py kit/configs/<video>.json --story story.json`. The
+shot names use the table in section 4; optional per-moment distance, tilt, roll,
+and offset values override the defaults. `--write` stores both the beats and
+story in the config's `camera` section.
+
+Example story:
+
+```json
+[
+  {"frame": 0, "shot": "wide", "subject": {"region": [[-0.4, -0.2], [0.3, 0.25]]}},
+  {"frame": 120, "shot": "close", "subject": {"city": "riyadh"}}
+]
+```
+
+Check the planned camera with
+`python kit/camera_check.py kit/configs/<video>.json --from 0 --to 785`.
+Add `--video rendered.mp4` to compare sampled optical flow from the render.
+The report checks distance, key spacing, motion, roll speed, camera height,
+and pan reversals against the measured targets above.
