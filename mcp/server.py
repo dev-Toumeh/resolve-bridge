@@ -9,7 +9,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bridge"))
-sys.path.insert(0, str(ROOT / "bridge"))
 import claude_bridge_client as bridge
 import bridgecli
 from mcp.server.fastmcp import FastMCP
@@ -48,6 +47,31 @@ SPECS = {
 "still": {"frame":int,"item":str,"name":str,"settle":float}, "render_presets": {}, "render_jobs": {},
 "render_add": {"settings":dict,"preset":str}, "render_status": {"job":str}, "render_delete": {"job":str},
 "render_start": {"job":str,"confirm":bool},
+}
+# What each tool does and its traps: the text Claude and Codex read when choosing a tool.
+DOCS = {
+"ping": "Check the bridge inside Resolve answers.",
+"info": "Resolve version, open project and timeline (size, fps, start frame).",
+"projects": "Projects in the current Resolve database.", "timelines": "Timelines in the open project.",
+"tracks": "Tracks of a timeline.", "clips": "Clips on one track (type video/audio/subtitle, track number).",
+"markers": "Timeline markers; frames count from the timeline start.", "media": "Media pool folders and clips.",
+"settings": "Project settings (one by name, or all).",
+"marker_add": "Add a timeline marker; frame counts from the timeline start (0 = first frame).",
+"marker_delete": "Delete a marker by frame or by customData.",
+"media_import": "Import files into a media pool bin (created under the root if missing).",
+"fusion_comps": "Fusion compositions of a timeline item.", "fusion_tools": "Every tool in a comp with its links.",
+"read_values": "Safe read of a tool's inputs: only Number/Point/Text/FuID values (others are refused: image/3D reads freeze Resolve).",
+"sample": "An input's value frame by frame plus a jump check (largest one-frame step and where). Use after keying anything.",
+"links": "What feeds a tool and what it feeds.",
+"fusion_export": "Export the whole comp as a .comp file into the bridge mailbox.",
+"fusion_run": "Run Lua `function(ctx) ... end` (code, or a .lua file path) in the comp as ONE undo step; ctx.comp, ctx.args. Never GetInput image/3D inputs.",
+"fusion_paste": "Paste .setting text (or a file path) as one undo step; parsed in Lua (bmd.readstring is broken in free 21.1), selection cleared first. Links to another group's outputs are dropped: reconnect with fusion_run.",
+"set_keys": "Key an input: keys {frame: {value, LH:[frame,value], RH:[frame,value]}}; handles ABSOLUTE by default and converted (SetKeyFrames wants relative). Returns readback and the largest one-frame step.",
+"still": "Export one timeline frame as a PNG via the Color page (restores page and playhead); saved in bridge/snaps with a JPEG preview.",
+"render_presets": "Render presets.", "render_jobs": "Render queue.",
+"render_add": "Add a render job (settings.TargetDir required: a folder Resolve can write to; preset optional). Does not start it.",
+"render_status": "Status of a render job.", "render_delete": "Delete a render job.",
+"render_start": "Start rendering; refused unless confirm=true. Only when the user asked for a render.",
 }
 REQUIRED = {"marker_add":{"frame"},"media_import":{"paths"},"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"},"render_add":{"settings"},"render_delete":{"job"}}
 
@@ -92,7 +116,7 @@ def register(name, fields):
                 result.update(bridge.keep_still(Path(result["path"])))
             return result
         return _call(name,a)
-    impl.__name__=name; impl.__doc__=f"Call the Resolve bridge {name} operation."
+    impl.__name__=name; impl.__doc__=DOCS.get(name, f"Call the Resolve bridge {name} operation.")
     impl.__signature__=inspect.Signature(params, return_annotation=dict)
     impl.__annotations__=annotations
     mcp.tool(name=name, description=impl.__doc__)(impl)
@@ -106,8 +130,11 @@ def bridge_status() -> dict:
     return _call("bridge_status",{})
 
 @mcp.tool()
-def stills(frames: list[int], item: str="main", sheet: str="stills.png") -> dict:
-    """Export several timeline frames and make a labeled contact sheet."""
+def stills(frames: list[int], item: str="main", sheet: str="") -> dict:
+    """Export several timeline frames (PNG each, via the Color page) and a labelled contact sheet (default: bridge/snaps/sheet-<time>.png)."""
+    if not sheet:
+        import time
+        sheet=str(bridge.SNAPS / time.strftime("sheet-%Y%m%d-%H%M%S.png"))
     if not frames: raise ValueError("frames must contain at least one frame")
     paths=[]
     for frame in frames:
