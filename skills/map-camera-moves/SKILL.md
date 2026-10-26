@@ -31,7 +31,7 @@ between animations, not only the beats.
 | Roll (Rotate Z) | ±15-40° between beats, slow drift (≈0.1°/frame typical) | Kuwait/Pakistan |
 | Tilt | small (0-15°), now and then more for drama | Kuwait/Pakistan |
 | Keys | flow through (slope = next − previous); flat only for holds and ends | Kuwait: 26 of 34 distance keys flow through |
-| Motion of the finished video (optical flow, 2160 wide) | median ≈5 px/frame, 90% ≈24, bursts >40 in ≈5% of frames, **still <2%** | user's `full-video.mp4` |
+| Motion of the finished video (optical flow, 2160 wide) | median ≈5 px/frame, 90% ≈24, bursts >40 in ≈5% of frames, **still: ≈1% of frames under 1 px, ≈8% under 2 px** | user's `full-video.mp4` |
 | Reference (what they learned from) | median 2.9, still 21% | `videoplayback.mp4` |
 
 ## 3. The rig

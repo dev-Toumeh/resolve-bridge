@@ -1,0 +1,353 @@
+[
+ {
+  "frame": 0,
+  "shot": "wide",
+  "subject": {
+   "point": [
+    -0.05,
+    -0.09
+   ]
+  },
+  "distance": 3.7,
+  "roll": -4,
+  "note": "How does the Gulf rail network look?"
+ },
+ {
+  "frame": 90,
+  "shot": "wide",
+  "subject": {
+   "point": [
+    -0.13,
+    -0.07
+   ]
+  },
+  "distance": 2.6,
+  "roll": 6,
+  "note": "Let's start with Saudi Arabia (slow push)"
+ },
+ {
+  "frame": 170,
+  "shot": "medium",
+  "subject": {
+   "city": "riyadh"
+  },
+  "distance": 1.4,
+  "roll": 16,
+  "note": "Riyadh, before the North line starts at 200"
+ },
+ {
+  "frame": 230,
+  "shot": "medium",
+  "subject": {
+   "line_head": "north",
+   "at": 238
+  },
+  "distance": 1.25,
+  "roll": 22
+ },
+ {
+  "frame": 290,
+  "shot": "medium",
+  "subject": {
+   "line_head": "north",
+   "at": 298
+  },
+  "distance": 1.35,
+  "roll": 26
+ },
+ {
+  "frame": 345,
+  "shot": "reveal",
+  "subject": {
+   "point": [
+    -0.258,
+    0.037
+   ]
+  },
+  "distance": 2.9,
+  "roll": 26,
+  "note": "whole North network as the line completes"
+ },
+ {
+  "frame": 398,
+  "shot": "close",
+  "subject": {
+   "train": "passenger",
+   "at": 400
+  },
+  "distance": 0.65,
+  "roll": 24,
+  "note": "burst: down onto the train on Riyadh",
+  "offset": [
+   0.014,
+   0.008
+  ]
+ },
+ {
+  "frame": 450,
+  "shot": "follow",
+  "subject": {
+   "train": "passenger",
+   "at": 450
+  },
+  "distance": 0.8,
+  "roll": 23
+ },
+ {
+  "frame": 500,
+  "shot": "follow",
+  "subject": {
+   "train": "passenger",
+   "at": 500
+  },
+  "distance": 0.8,
+  "roll": 21
+ },
+ {
+  "frame": 545,
+  "shot": "close",
+  "subject": {
+   "city": "qurayyat"
+  },
+  "distance": 0.72,
+  "roll": 18
+ },
+ {
+  "frame": 600,
+  "shot": "medium",
+  "subject": {
+   "between": [
+    {
+     "city": "qurayyat"
+    },
+    {
+     "sticker": "mining_sticker"
+    }
+   ]
+  },
+  "distance": 1.3,
+  "roll": 14
+ },
+ {
+  "frame": 639,
+  "shot": "close",
+  "subject": {
+   "sticker": "mining_sticker"
+  },
+  "distance": 0.62,
+  "roll": 10,
+  "note": "mining (639)"
+ },
+ {
+  "frame": 688,
+  "shot": "whip",
+  "subject": {
+   "train": "freight",
+   "at": 688
+  },
+  "distance": 1.5,
+  "roll": -10,
+  "note": "burst: with the freight"
+ },
+ {
+  "frame": 716,
+  "shot": "close",
+  "subject": {
+   "city": "rasalkhair"
+  },
+  "offset": [
+   -0.026,
+   0.007
+  ],
+  "distance": 0.68,
+  "roll": -20,
+  "note": "Ras Al-Khair (706)"
+ },
+ {
+  "frame": 785,
+  "shot": "user",
+  "subject": {
+   "user": true
+  },
+  "roll": 0,
+  "note": "East line appears"
+ },
+ {
+  "frame": 840,
+  "shot": "medium",
+  "subject": {
+   "train": "east",
+   "at": 840
+  },
+  "distance": 1.3,
+  "roll": -8
+ },
+ {
+  "frame": 900,
+  "shot": "follow",
+  "subject": {
+   "train": "east",
+   "at": 900
+  },
+  "distance": 1.0,
+  "roll": -12
+ },
+ {
+  "frame": 960,
+  "shot": "close",
+  "subject": {
+   "between": [
+    {
+     "city": "dammam"
+    },
+    {
+     "city": "ahsa"
+    }
+   ]
+  },
+  "distance": 0.8,
+  "roll": -15,
+  "note": "Dammam 948 / Al-Ahsa 973"
+ },
+ {
+  "frame": 1040,
+  "shot": "wide",
+  "subject": {
+   "between": [
+    {
+     "city": "riyadh"
+    },
+    {
+     "city": "makkah"
+    }
+   ]
+  },
+  "distance": 2.6,
+  "roll": -5,
+  "note": "the long journey west (fills 973-1116)"
+ },
+ {
+  "frame": 1110,
+  "shot": "medium",
+  "subject": {
+   "city": "makkah"
+  },
+  "distance": 1.4,
+  "roll": 2,
+  "note": "Haramain line appears 1116"
+ },
+ {
+  "frame": 1155,
+  "shot": "medium",
+  "subject": {
+   "line_head": "haramain",
+   "at": 1163
+  },
+  "distance": 1.15,
+  "roll": 5
+ },
+ {
+  "frame": 1192,
+  "shot": "close",
+  "subject": {
+   "city": "makkah"
+  },
+  "distance": 0.72,
+  "roll": 6,
+  "note": "train leaves Makkah; 'Makkah' 1192",
+  "offset": [
+   0.026,
+   -0.004
+  ]
+ },
+ {
+  "frame": 1230,
+  "shot": "follow",
+  "subject": {
+   "train": "haramain",
+   "at": 1230
+  },
+  "distance": 0.82,
+  "roll": 7,
+  "note": "'Madinah' 1215-1247"
+ },
+ {
+  "frame": 1262,
+  "shot": "close",
+  "subject": {
+   "city": "madinah"
+  },
+  "distance": 0.72,
+  "roll": 8,
+  "note": "train at Madinah 1258; 'Jeddah' 1262"
+ },
+ {
+  "frame": 1325,
+  "shot": "medium",
+  "subject": {
+   "between": [
+    {
+     "city": "madinah"
+    },
+    {
+     "city": "jeddah"
+    }
+   ]
+  },
+  "distance": 1.6,
+  "roll": 4,
+  "note": "300 km/h (1301-1356)"
+ },
+ {
+  "frame": 1400,
+  "shot": "wide",
+  "subject": {
+   "between": [
+    {
+     "city": "riyadh"
+    },
+    {
+     "city": "jeddah"
+    }
+   ]
+  },
+  "distance": 2.6,
+  "roll": -6
+ },
+ {
+  "frame": 1475,
+  "shot": "reveal",
+  "subject": {
+   "line_head": "landbridge",
+   "at": 1485
+  },
+  "distance": 2.2,
+  "roll": -10,
+  "note": "Landbridge draws 1458-1500"
+ },
+ {
+  "frame": 1560,
+  "shot": "medium",
+  "subject": {
+   "between": [
+    {
+     "city": "riyadh"
+    },
+    {
+     "city": "jeddah"
+    }
+   ]
+  },
+  "distance": 2.3,
+  "roll": -12
+ },
+ {
+  "frame": 1640,
+  "shot": "user",
+  "subject": {
+   "user": true
+  },
+  "roll": 0,
+  "note": "back on the user's framing before the UAE (1659)"
+ }
+]
