@@ -31,9 +31,9 @@ import time
 from pathlib import Path
 
 CONTAINER = Path.home() / "Library/Containers/com.blackmagic-design.DaVinciResolveLite/Data/Library/Application Support"
-PREFS = CONTAINER / "Fusion/Profiles/Default/Fusion.prefs"
-MAILBOX = CONTAINER / "Blackmagic Design/DaVinci Resolve/Fusion/.claude_lua_bridge"
-PROJECTS = CONTAINER / "Resolve Project Library/Resolve Projects/Users/guest/Projects"
+PREFS = Path(os.environ.get("CLAUDE_BRIDGE_PREFS", CONTAINER / "Fusion/Profiles/Default/Fusion.prefs"))
+MAILBOX = Path(os.environ.get("CLAUDE_BRIDGE_MAILBOX", CONTAINER / "Blackmagic Design/DaVinci Resolve/Fusion/.claude_lua_bridge"))
+PROJECTS = Path(os.environ.get("CLAUDE_BRIDGE_PROJECTS", CONTAINER / "Resolve Project Library/Resolve Projects/Users/guest/Projects"))
 BACKUPS = Path(__file__).resolve().parent / "backups"
 SNAPS = Path(__file__).resolve().parent / "snaps"
 # The bridge saves a beat every 10 s; older than this, it isn't running.

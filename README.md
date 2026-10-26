@@ -5,6 +5,7 @@ Tools for building map animations in **free DaVinci Resolve 21 (App Store, Lua o
 - `bridge/`: the Lua mailbox bridge that runs inside Resolve (Workspace ▸ Scripts ▸ claude_bridge),
   its Python client, `bridgecli.py` helper commands (read, sample, links, stills --sheet), offline
   tests (`luajit bridge_test.lua claude_bridge.lua`), window snapshots, voice-over word timing.
+- `mcp/`: FastMCP stdio server exposing the bridge operations as typed tools; see [mcp/README.md](mcp/README.md).
 - `generators/`: route cleanup and the generators for stroked tracks, city labels, trains and camera moves.
 - `kit/`: one config per video drives all generators (`kit/build.py <config> <outdir>`).
 - `docs/`: notes.
