@@ -475,9 +475,15 @@ end
 
 function OPS.render_add(args)
   local p = project()
-  if args.preset then p:LoadRenderPreset(args.preset) end
-  if args.settings then p:SetRenderSettings(args.settings) end
+  -- Without an output folder Resolve opens a "Render Path Inaccessible" dialog
+  -- the user has to dismiss; refuse instead. The App Store build is sandboxed:
+  -- use a folder Resolve can already write to.
+  local settings = args.settings or {}
+  if not settings.TargetDir then error("render_add needs settings.TargetDir (an output folder Resolve can write to)") end
+  if args.preset and not p:LoadRenderPreset(args.preset) then error("no render preset " .. tostring(args.preset)) end
+  if not p:SetRenderSettings(settings) then error("Resolve refused the render settings") end
   local id = p:AddRenderJob()
+  if not id or id == "" then error("Resolve did not add the job (check the output folder and settings)") end
   return { job = id }
 end
 
