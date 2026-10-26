@@ -1,0 +1,8 @@
+bridge/snaps/
+bridge/backups/
+.venv/
+__pycache__/
+*.py[cod]
+bridge/tools/resolve_window
+*.db
+naseem-local/
