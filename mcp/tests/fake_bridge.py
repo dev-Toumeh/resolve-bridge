@@ -11,7 +11,7 @@ class FakeBridge:
         self.projects=self.root/"projects"; self.projects.mkdir()
         os.environ.update(CLAUDE_BRIDGE_MAILBOX=str(self.mailbox),CLAUDE_BRIDGE_PREFS=str(self.prefs),CLAUDE_BRIDGE_PROJECTS=str(self.projects))
         self.calls=[]
-    def state(self): return {"Status":"running","Beat":9999999999,"Next":1,"Response":""}
+    def state(self): return {"Status":"running","Beat":9999999999,"Busy":0,"Next":1,"Response":""}
     def call(self,op,args,timeout,quiet=False):
         self.calls.append((op,args,timeout))
         if op=="fusion_run":

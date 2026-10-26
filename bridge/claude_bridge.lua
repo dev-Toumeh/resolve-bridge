@@ -11,14 +11,16 @@
 -- composition, so Cmd+Z in Fusion takes the whole edit back.
 --
 -- It runs until a { op = "stop" } request, or after IDLE_LIMIT seconds
--- without one. Scripts-menu scripts run as their own process, so Resolve's
+-- without one. It saves the preferences only when it starts, answers or
+-- stops: Fusion's own interface (the colour picker, quitting) uses the same
+-- file, and saving it every few seconds from here crashed Resolve
+-- (2026-10-26). Scripts-menu scripts run as their own process, so Resolve's
 -- interface stays responsive meanwhile.
 
 local MAILBOX = [[/Users/naseemtoumeh/Library/Containers/com.blackmagic-design.DaVinciResolveLite/Data/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/.claude_lua_bridge]]
--- Seconds between looks at the mailbox, between "still here" beats, and of
--- silence before it stops by itself.
+-- Seconds between looks at the mailbox, and of silence before it stops by
+-- itself.
 local POLL = 0.25
-local BEAT = 10
 local IDLE_LIMIT = 2 * 3600
 -- Most items any one answer lists, so the preferences file stays small.
 local MAX_ITEMS = 2000
@@ -544,7 +546,7 @@ pref("Beat", os.time())
 save()
 print("claude_bridge: running, waiting for request " .. nextId)
 
-local lastBeat, lastRequest = os.time(), os.time()
+local lastRequest = os.time()
 local stopping = false
 while not stopping do
   local file = string.format("%s/req_%06d.lua", MAILBOX, nextId)
@@ -579,13 +581,8 @@ while not stopping do
     pref("Busy", 0)
     pref("Beat", os.time())
     save()
-    lastRequest, lastBeat = os.time(), os.time()
+    lastRequest = os.time()
   else
-    if os.time() - lastBeat >= BEAT then
-      pref("Beat", os.time())
-      save()
-      lastBeat = os.time()
-    end
     if os.time() - lastRequest > IDLE_LIMIT then
       print("claude_bridge: idle for " .. IDLE_LIMIT .. " s, stopping")
       break

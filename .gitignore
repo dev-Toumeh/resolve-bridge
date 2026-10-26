@@ -7,3 +7,4 @@ bridge/tools/resolve_window
 *.db
 naseem-local/
 bridge/answers.txt
+.crash_seen

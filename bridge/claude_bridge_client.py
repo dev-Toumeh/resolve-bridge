@@ -36,8 +36,10 @@ MAILBOX = Path(os.environ.get("CLAUDE_BRIDGE_MAILBOX", CONTAINER / "Blackmagic D
 PROJECTS = Path(os.environ.get("CLAUDE_BRIDGE_PROJECTS", CONTAINER / "Resolve Project Library/Resolve Projects/Users/guest/Projects"))
 BACKUPS = Path(__file__).resolve().parent / "backups"
 SNAPS = Path(__file__).resolve().parent / "snaps"
-# The bridge saves a beat every 10 s; older than this, it isn't running.
-STALE_AFTER = 35
+# Seconds for the bridge to pick a request up (it marks it Busy). It saves no
+# beats while idle (that crashed Resolve), so a quiet bridge that says
+# "running" may have died with Resolve: no pickup in time means not running.
+PICKUP = 5
 # Ops that change the project, and how often (s) to back it up before them.
 EDIT_OPS = {"fusion_paste", "fusion_run", "set_keys", "media_import", "marker_add", "marker_delete", "render_add", "render_start", "render_delete"}
 BACKUP_EVERY = 30 * 60
@@ -49,7 +51,7 @@ local prefs = assert(loadstring("return " .. text))()
 local b = (prefs.Global or {}).ClaudeBridge or {}
 local function q(s) return s == nil and "null" or ('"' .. tostring(s):gsub('[%c"\\]', function(c)
   return ({ ['"'] = '\\"', ['\\'] = '\\\\', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' })[c] or string.format("\\u%04x", c:byte()) end) .. '"') end
-io.write("{", '"Next":', tonumber(b.Next) or 1, ',"Beat":', tonumber(b.Beat) or 0, ',"Status":', q(b.Status), ',"Response":', q(b.Response), "}")
+io.write("{", '"Next":', tonumber(b.Next) or 1, ',"Beat":', tonumber(b.Beat) or 0, ',"Busy":', tonumber(b.Busy) or 0, ',"Status":', q(b.Status), ',"Response":', q(b.Response), "}")
 """
 
 
@@ -122,7 +124,7 @@ def keep_still(png: Path) -> dict:
 
 
 def running(state: dict) -> bool:
-    return state["Status"] == "running" and time.time() - state["Beat"] < STALE_AFTER
+    return state["Status"] == "running"
 
 
 def call(op: str, args: dict, timeout: float, quiet: bool = False) -> dict:
@@ -130,7 +132,7 @@ def call(op: str, args: dict, timeout: float, quiet: bool = False) -> dict:
         backup(op)
     state = bridge_state()
     if not running(state):
-        raise SystemExit(f"bridge not running (status {state['Status']}, last beat {int(time.time() - state['Beat'])} s ago): "
+        raise SystemExit(f"bridge not running (status {state['Status']}): "
                          "start it in Resolve with Workspace > Scripts > claude_bridge")
     n = state["Next"]
     # Requests it has answered are done: clear them (it can't delete files).
@@ -142,13 +144,19 @@ def call(op: str, args: dict, timeout: float, quiet: bool = False) -> dict:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(f"return {{ op = {json.dumps(op)}, args = {lua(args)} }}\n")
     tmp.rename(path)
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    start = time.time()
+    picked = False
+    while time.time() < start + timeout:
         state = bridge_state()
         if state["Response"]:
             answer = json.loads(state["Response"])
             if answer.get("id") == n:
                 return answer
+        picked = picked or state.get("Busy") == n
+        if not picked and time.time() > start + PICKUP:
+            path.unlink(missing_ok=True)
+            raise SystemExit(f"bridge not answering (request {n} not picked up in {PICKUP} s; Resolve closed or crashed?): "
+                             "start it in Resolve with Workspace > Scripts > claude_bridge")
         time.sleep(0.25)
     raise SystemExit(f"no answer to request {n} within {timeout} s")
 
@@ -165,7 +173,7 @@ def main(argv: list[str]) -> int:
     if argv[0] == "status":
         state = bridge_state()
         print(json.dumps({"running": running(state), "status": state["Status"], "next": state["Next"],
-                          "beatAgo": round(time.time() - state["Beat"])}))
+                          "lastAnswerAgo": round(time.time() - state["Beat"])}))
         return 0
     args = json.loads(argv[1]) if len(argv) > 1 else {}
     try:
