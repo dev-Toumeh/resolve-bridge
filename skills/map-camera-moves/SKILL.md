@@ -17,6 +17,11 @@ completely differently: region-wide, then a city close-up, then wide again, ever
 The map rolls (±15-40°) between beats. Keys flow *through* each other (Fusion's Smooth), so the
 camera keeps moving through every key; only deliberate holds and the very start and end are flat.
 
+**Never an empty map (user, 2026-10-26):** something must always be happening. If no line, train,
+label or graphic is animating in a stretch, either build something for it (a sticker, a number,
+a pop-up graphic tied to the voice-over) or give the camera a bold move there. Check every gap
+between animations, not only the beats.
+
 ## 2. Targets (measured; check every camera against them)
 
 | What | Target | Source |
