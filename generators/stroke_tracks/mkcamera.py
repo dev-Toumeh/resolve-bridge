@@ -129,16 +129,18 @@ def main():
             keys[k].append((f, float(v)))
 
     def handles(seq):
-        """Smooth keys without overshoot: monotone cubic slopes per value (PCHIP),
-        so a value only stops where it turns back, and never swings past a key
-        (a plain cubic spline made fast U-turns at section changes). Eased only
-        at the first and last key. Bezier handles a third of the way along the
-        slope (relative to the key) give Fusion exactly this curve."""
-        from scipy.interpolate import PchipInterpolator
+        """Smooth keys like Fusion's Spline "Smooth" (S), as the user keys them
+        (Kuwait: 26 of 34 distance keys flow through): the slope at each key comes
+        from its neighbours (next minus previous), so the camera keeps moving
+        through every key and turn; a key equal to a neighbour is a hold (flat).
+        Eased (flat) only at the first and last key. Handles a third of the way to
+        the neighbouring keys, relative to the key (SetKeyFrames wants relative)."""
         fr = np.array([f for f, _ in seq], float)
         vals = np.array([v for _, v in seq], float)
-        slope = PchipInterpolator(fr, vals).derivative()(fr)
-        slope[0] = slope[-1] = 0
+        slope = np.zeros(len(seq))
+        for i in range(1, len(seq) - 1):
+            hold = abs(vals[i] - vals[i - 1]) < 1e-9 or abs(vals[i] - vals[i + 1]) < 1e-9
+            slope[i] = 0 if hold else (vals[i + 1] - vals[i - 1]) / (fr[i + 1] - fr[i - 1])
         out = []
         for i, (f, v) in enumerate(seq):
             k = {'f': f, 'v': v}
