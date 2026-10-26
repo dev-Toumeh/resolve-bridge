@@ -1,1 +1,0 @@
-This repository contains the Resolve bridge and map-video kit moved from the former bridge and route folders. Gulf Trains data and generated outputs are in `~/edit-projects/project2/shorts/gulf_trains_lines/kit/`. The source folders are intentionally retained until the lead agent completes its checks.
