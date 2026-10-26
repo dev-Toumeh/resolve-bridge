@@ -21,7 +21,9 @@ from PIL import Image
 from scipy import ndimage
 
 HERE = Path(__file__).resolve().parent
-_CFG = json.loads((HERE.parents[2] / 'kit/configs/gulf_trains.json').read_text())
+import sys
+sys.path.insert(0, str(HERE.parents[1] / 'generators'))
+from route_config import CFG as _CFG, DATA as CONFIG_DATA
 TRACKS = Path(_CFG['data_dir']).expanduser() / 'tracks'
 FRAME_W, FRAME_H, MARGIN = 2160, 3840, 30
 FONT_PX = 110
@@ -62,10 +64,10 @@ def main():
     args = ap.parse_args()
 
     cities = {}
-    for f in sorted(HERE.glob('city_*.json')):
+    for f in sorted(CONFIG_DATA.glob('city_*.json')):
         c = json.loads(f.read_text())
         name = c['group'].removeprefix('SAU_City_')
-        text = (HERE / f"city_{name.lower()}.setting").read_text()
+        text = (CONFIG_DATA / f"city_{name.lower()}.setting").read_text()
         arabic = text.split('StyledText = Input { Value = "')[1].split('"')[0]
         bw = 0.33 * FONT_PX * len(arabic.replace(' ', '')) + 44  # as mkcity.py
         cities[name] = dict(detail=np.array(c['station_detail_px']), bw=bw, bh=0.95 * FONT_PX,
@@ -89,7 +91,7 @@ def main():
     proj = lambda P: (lambda q: q[:, :2] / q[:, 2:])(np.c_[P, np.ones(len(P))] @ H.T)
     err = np.hypot(*(proj(src) - dst).T)
     print(f"mapping from {len(pairs)} dots, error max {err.max():.1f} px")
-    (HERE / 'screen_map.json').write_text(json.dumps({'homography_detail_to_frame': H.tolist(), 'still': str(args.still)}))
+    (CONFIG_DATA / 'screen_map.json').write_text(json.dumps({'homography_detail_to_frame': H.tolist(), 'still': str(args.still)}))
     for n in names:
         cities[n]['screen'] = proj(cities[n]['detail'][None])[0]
 

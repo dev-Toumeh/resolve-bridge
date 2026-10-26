@@ -31,7 +31,12 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-_CFG = json.loads((HERE.parents[2] / 'kit/configs/gulf_trains.json').read_text())
+import sys
+sys.path.insert(0, str(HERE.parents[1] / 'generators'))
+from route_config import CFG as _CFG, DATA as CONFIG_DATA
+SOURCE_DIR = HERE
+def video_data():
+    return CONFIG_DATA if HERE == SOURCE_DIR else HERE
 TRACKS = Path(_CFG['data_dir']).expanduser() / 'tracks'
 # Line and its base colour (the user's live colours, 2026-10-25).
 LINES = [('North', 'north', (1.0, 0.22, 0.2)),
@@ -91,7 +96,7 @@ def main():
     ap.add_argument('--w-screen', type=float, default=32, help='track width in screen px (2160-wide frame)')
     ap.add_argument('--screen-per-detail', type=float, default=2.31, help="Camera3D1: screen px per detail px")
     ap.add_argument('--z', type=float, default=0.00106)
-    ap.add_argument('--out', type=Path, default=HERE / 'tracks.setting')
+    ap.add_argument('--out', type=Path, default=CONFIG_DATA / 'tracks.setting')
     args = ap.parse_args()
     W = args.w_screen / args.screen_per_detail  # detail px
 
@@ -238,7 +243,7 @@ def main():
     meta = {'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'k': RENDER_W / w, 'W_detail_px': W,
             'scale': s, 'tx': tx, 'ty': ty, 'rows': {name: len(paths) for name, _, _, paths in lines},
             'merge_order': [f"{g}.{o}" for g, o in order], 'groups': inner}
-    (HERE / 'tracks.json').write_text(json.dumps(meta, indent=1))
+    (video_data() / 'tracks.json').write_text(json.dumps(meta, indent=1))
     print(json.dumps({k: v for k, v in meta.items() if k != 'merge_order'}))
 
 

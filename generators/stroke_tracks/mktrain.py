@@ -28,7 +28,13 @@ import numpy as np
 from scipy.interpolate import CubicHermiteSpline, PchipInterpolator
 
 HERE = Path(__file__).resolve().parent
-_CFG = json.loads((HERE.parents[2] / 'kit/configs/gulf_trains.json').read_text())
+import sys
+sys.path.insert(0, str(HERE.parents[1] / 'generators'))
+from route_config import CFG as _CFG, DATA as CONFIG_DATA
+SOURCE_DIR = HERE
+def video_data():
+    # kit/build.py loads these templates and replaces HERE with its temp output.
+    return CONFIG_DATA if HERE == SOURCE_DIR else HERE
 TRACKS = Path(_CFG['data_dir']).expanduser() / 'tracks'
 MODELS = Path.home() / 'edit-projects/general/3d-objects/kenney_train-kit/Models/FBX format'
 COLORMAP = 'f3c7b0df-b672-46b4-9911-aca0863deb5e'  # colormap.png in the media pool
@@ -63,7 +69,7 @@ def route(name):
     paths = lambda line: [np.array(p) for p in json.loads((TRACKS / f'{line}_paths.json').read_text())['paths']]
     join = lambda a, b: np.vstack([a, b[1:]])
     near = lambda p, q: int(np.hypot(*(p - q).T).argmin())
-    station = lambda city: np.array(json.loads((HERE / f'city_{city}.json').read_text())['station_detail_px'])
+    station = lambda city: np.array(json.loads((video_data() / f'city_{city}.json').read_text())['station_detail_px'])
     if name == 'riyadh-dammam':
         # The direct Riyadh - Al-Ahsa line (via Al-Kharj), then the main line
         # from Al-Ahsa to Dammam's station.
@@ -108,7 +114,7 @@ def main():
     # station), front car at the route's end at K['end'].
     anchors = [(K['start'], lag[-1])]
     for city, frame in K['stations']:
-        st = world(np.array([json.loads((HERE / f'city_{city}.json').read_text())['station_detail_px']]))[0]
+        st = world(np.array([json.loads((video_data() / f'city_{city}.json').read_text())['station_detail_px']]))[0]
         anchors.append((frame, arc[int(np.hypot(*(pts - st).T).argmin())]))
     anchors.append((K['end'], arc[-1]))
     fx, sx = np.array(anchors, float).T
@@ -157,9 +163,9 @@ def main():
     group = (f"\t\t{G} = GroupOperator {{ NameSet = true,\n"
              f'\t\t\tOutputs = {{ MainOutput1 = InstanceOutput {{ SourceOp = "{G}_Merge", Source = "Output", }}, }},\n'
              f"\t\t\tViewInfo = GroupInfo {{ Pos = {{ 0, 0 }} }},\n\t\t\tTools = ordered() {{\n" + "\n".join(tools) + "\n\t\t\t},\n\t\t},")
-    (HERE / f'train_{args.kind}.setting').write_text("{\n\tTools = ordered() {\n" + group + "\n\t},\n}\n")
+    (video_data() / f'train_{args.kind}.setting').write_text("{\n\tTools = ordered() {\n" + group + "\n\t},\n}\n")
     report['inner'] = [f"{G}_Texture", f"{G}_Merge"] + [x for n in names for x in (n, f"{n}_Move")]
-    (HERE / f'train_{args.kind}.json').write_text(json.dumps(report, indent=1))
+    (video_data() / f'train_{args.kind}.json').write_text(json.dumps(report, indent=1))
     print(json.dumps({k: v for k, v in report.items() if k != 'inner'}))
 
 

@@ -28,7 +28,12 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-_CFG = json.loads((HERE.parents[2] / 'kit/configs/gulf_trains.json').read_text())
+import sys
+sys.path.insert(0, str(HERE.parents[1] / 'generators'))
+from route_config import CFG as _CFG, DATA as CONFIG_DATA
+SOURCE_DIR = HERE
+def video_data():
+    return CONFIG_DATA if HERE == SOURCE_DIR else HERE
 TRACKS = Path(_CFG['data_dir']).expanduser() / 'tracks'
 MAP = Path(_CFG['map_package']).expanduser() / 'json/metadata.json'
 CANVAS_W, CANVAS_H = 1000, 600
@@ -72,7 +77,7 @@ def choose_side(args, station, bw, bh):
     track = np.vstack([to_screen(q) for f in TRACKS.glob('*_paths.json')
                        for p in json.loads(f.read_text())['paths'] for q in resample(np.array(p), 0.5)])
     others = []
-    for f in HERE.glob('city_*.json'):
+    for f in video_data().glob('city_*.json'):
         o = json.loads(f.read_text())
         if o.get('group') != f"SAU_City_{args.name}" and 'box_screen' in o:
             others.append(o['box_screen'])
@@ -124,7 +129,7 @@ def main():
     ap.add_argument('--box', type=float, nargs=2, help='box width height, screen px (default: from the text)')
     args = ap.parse_args()
 
-    meta = json.loads((HERE / 'tracks.json').read_text())
+    meta = json.loads((video_data() / 'tracks.json').read_text())
     x0, y0, x1, y1 = meta['x0'], meta['y0'], meta['x1'], meta['y1']
     w, h = x1 - x0, y1 - y0
     paths = [np.array(p) for p in json.loads((TRACKS / f'{args.line}_paths.json').read_text())['paths']]
@@ -256,7 +261,7 @@ def main():
              f'\t\t\tInputs = ordered() {{ Input1 = InstanceInput {{ SourceOp = "{N}_Text", Source = "StyledText", Name = "City Name", }}, }},\n'
              f'\t\t\tOutputs = {{ MainOutput1 = InstanceOutput {{ SourceOp = "{N}_Scene", Source = "Output", }}, }},\n'
              f"\t\t\tViewInfo = GroupInfo {{ Pos = {{ 0, 0 }} }},\n\t\t\tTools = ordered() {{\n" + "\n".join(inner) + "\n\t\t\t},\n\t\t},")
-    out = HERE / f"city_{args.name.lower()}.setting"
+    out = video_data() / f"city_{args.name.lower()}.setting"
     out.write_text("{\n\tTools = ordered() {\n" + group + "\n\t},\n}\n")
     names = [f"{N}_{s}" for s in ('Dot_Ring', 'Dot', 'Dot_Shapes', 'Dot_Render', 'Dot_Pop', 'Dot_Plane',
                                    'Box_Shape', 'Box', 'Text', 'Label', 'Pop', 'Plane', 'Scene')]
@@ -265,7 +270,7 @@ def main():
             'side': side, 'gap': gap, 'crowded': crowded,
             'box_screen': [sx + dx - bw / 2, sy - dy - bh / 2, sx + dx + bw / 2, sy - dy + bh / 2],
             'off_by_px': float(np.hypot(*(station - want))), 'pop': p0}
-    (HERE / f"city_{args.name.lower()}.json").write_text(json.dumps(info, indent=1))
+    (video_data() / f"city_{args.name.lower()}.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
 
 

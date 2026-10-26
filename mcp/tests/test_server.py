@@ -31,7 +31,7 @@ def test_each_registered_op_responds_offline(tmp_path,monkeypatch):
     examples={"ping":{},"info":{},"projects":{},"timelines":{},"tracks":{},"clips":{},"markers":{},"media":{},"settings":{},
       "marker_add":{"frame":3},"marker_delete":{"frame":3},"media_import":{"paths":["x.mov"]},"fusion_comps":{"item":"main"},
       "fusion_tools":{"item":"main"},"read_values":{"tool":"Camera3D1"},"sample":{"tool":"Camera3D1","input_id":"Translate.Z","start":1,"end":2},
-      "links":{"tool":"Camera3D1"},"fusion_export":{"item":"main"},"fusion_run":{"run":"return function(ctx) return {} end"},
+      "links":{"tool":"Camera3D1"},"fusion_export":{"item":"main"},"fusion_run":{"run":"return function(ctx) return {} end","args":{"probe":"visible"}},
       "fusion_paste":{"settings":"{}"},"set_keys":{"tool":"T","input":"Size","keys":{"1":{"value":1}}},"still":{"frame":0},
       "render_presets":{},"render_jobs":{},"render_add":{"settings":{"TargetDir":"/tmp"}},"render_status":{},"render_delete":{"job":"j"},
       "render_start":{"confirm":True}}
@@ -41,6 +41,7 @@ def test_each_registered_op_responds_offline(tmp_path,monkeypatch):
     assert server.bridge_status()["running"] is True
     assert server.stills([0,1],sheet=str(tmp_path/"sheet.png"))["frames"]==[0,1]
     assert {c[0] for c in fake.calls} >= set(examples)-{"sample","links"}
+    assert any(op == "fusion_run" and args.get("probe") == "visible" for op,args,_ in fake.calls)
 
 
 def test_render_guards(tmp_path,monkeypatch):

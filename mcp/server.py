@@ -41,7 +41,7 @@ SPECS = {
 "read_values": {"tool":str,"ids":list,"item":str,"comp":str,"type":str,"track":int,"timeline":str},
 "sample": {"tool":str,"input_id":str,"start":int,"end":int,"step":int,"item":str}, "links": {"tool":str,"item":str},
 "fusion_export": {"item":str,"comp":int,"name":str,"type":str,"track":int,"timeline":str},
-"fusion_run": {"run":str,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
+"fusion_run": {"run":str,"args":dict,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
 "fusion_paste": {"settings":str,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
 "set_keys": {"tool":str,"input":str,"keys":dict,"absolute":bool,"item":str,"comp":str,"label":str},
 "still": {"frame":int,"item":str,"name":str,"settle":float}, "render_presets": {}, "render_jobs": {},
@@ -64,7 +64,7 @@ DOCS = {
 "sample": "An input's value frame by frame plus a jump check (largest one-frame step and where). Use after keying anything.",
 "links": "What feeds a tool and what it feeds.",
 "fusion_export": "Export the whole comp as a .comp file into the bridge mailbox.",
-"fusion_run": "Run Lua `function(ctx) ... end` (code, or a .lua file path) in the comp as ONE undo step; ctx.comp, ctx.args. Never GetInput image/3D inputs.",
+"fusion_run": "Run Lua `function(ctx) ... end` (code, or a .lua file path) in the comp as ONE undo step; ctx.comp and ctx.args are available. Optional args (dict) are merged into ctx.args; values like @text:<file> and @lua:<file> are expanded by the bridge client. Never GetInput image/3D inputs.",
 "fusion_paste": "Paste .setting text (or a file path) as one undo step; parsed in Lua (bmd.readstring is broken in free 21.1), selection cleared first. Links to another group's outputs are dropped: reconnect with fusion_run.",
 "set_keys": "Key an input: keys {frame: {value, LH:[frame,value], RH:[frame,value]}}; handles ABSOLUTE by default and converted (SetKeyFrames wants relative). Returns readback and the largest one-frame step.",
 "still": "Export one timeline frame as a PNG via the Color page (restores page and playhead); saved in bridge/snaps with a JPEG preview.",
@@ -93,6 +93,10 @@ def register(name, fields):
         params.append(inspect.Parameter(field, inspect.Parameter.KEYWORD_ONLY, default=default, annotation=typ))
     def impl(**kwargs):
         a={k:v for k,v in kwargs.items() if v is not None}
+        if name == "fusion_run":
+            extra = a.pop("args", {})
+            if not isinstance(extra, dict): raise ValueError("fusion_run args must be a dict")
+            a.update(extra)
         if name == "fusion_run":
             run=a["run"]
             candidate=Path(run).expanduser()

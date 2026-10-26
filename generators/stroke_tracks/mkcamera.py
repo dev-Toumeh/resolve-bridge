@@ -23,11 +23,15 @@ import numpy as np
 import mktrain
 
 HERE = Path(__file__).resolve().parent
+CONFIG_DATA = mktrain.CONFIG_DATA
+SOURCE_DIR = HERE
+def video_data():
+    return CONFIG_DATA if HERE == SOURCE_DIR else HERE
 P0, T0 = (0.0761761762799, -0.017297297297297, 2.38), (-0.24928, -0.12582)
 
 
 def station(city):
-    return np.array(json.loads((HERE / f'city_{city}.json').read_text())['station_world'])
+    return np.array(json.loads((video_data() / f'city_{city}.json').read_text())['station_world'])
 
 
 def along(points, s):
@@ -161,8 +165,8 @@ def main():
                 parts.append(f"RH = {{ {h['RH'][0]:.4f}, {h['RH'][1]:.7g} }}")
             items.append(f"[{h['f']}] = {{ {', '.join(parts)} }}")
         lua.append(f'["Transform3DOp.{k}"] = {{ {", ".join(items)} }}')
-    (HERE / 'camera.lua_table').write_text("{ " + ",\n".join(lua) + " }\n")
-    (HERE / 'camera.json').write_text(json.dumps({k: v for k, v in keys.items()}, indent=1))
+    (video_data() / 'camera.lua_table').write_text("{ " + ",\n".join(lua) + " }\n")
+    (video_data() / 'camera.json').write_text(json.dumps({k: v for k, v in keys.items()}, indent=1))
     for f, T, d, tilt, rz in beats:
         print(f, None if T is None else [round(x, 3) for x in T], d, tilt, round(rz, 1))
 
