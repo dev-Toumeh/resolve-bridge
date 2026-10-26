@@ -6,3 +6,4 @@ __pycache__/
 bridge/tools/resolve_window
 *.db
 naseem-local/
+bridge/answers.txt
