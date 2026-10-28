@@ -13,10 +13,8 @@ import server
 
 def setup_fake(tmp_path, monkeypatch):
     fake=FakeBridge(tmp_path)
-    monkeypatch.setattr(server.bridge,"MAILBOX",Path(os.environ["CLAUDE_BRIDGE_MAILBOX"]))
-    monkeypatch.setattr(server.bridge,"PREFS",Path(os.environ["CLAUDE_BRIDGE_PREFS"]))
-    monkeypatch.setattr(server.bridge,"PROJECTS",Path(os.environ["CLAUDE_BRIDGE_PROJECTS"]))
-    monkeypatch.setattr(server.bridge,"bridge_state",fake.state)
+    monkeypatch.setattr(server.bridge,"studio",lambda fresh=False: fake)
+    monkeypatch.setattr(server.bridge,"SNAPS",tmp_path/"snaps")
     monkeypatch.setattr(server.bridge,"backup",lambda op: None)
     def fake_call(op,args,timeout,quiet=False):
         if not quiet: server.bridge.backup(op)
@@ -30,13 +28,12 @@ def setup_fake(tmp_path, monkeypatch):
 
 def test_each_registered_op_responds_offline(tmp_path,monkeypatch):
     fake=setup_fake(tmp_path,monkeypatch)
-    examples={"ping":{},"info":{},"projects":{},"timelines":{},"tracks":{},"clips":{},"markers":{},"media":{},"settings":{},
-      "marker_add":{"frame":3},"marker_delete":{"frame":3},"media_import":{"paths":["x.mov"]},"fusion_comps":{"item":"main"},
+    examples={"ping":{},"info":{},"projects":{},"timelines":{},"tracks":{},"clips":{},"media":{},"settings":{},
+      "fusion_comps":{"item":"main"},
       "fusion_tools":{"item":"main"},"read_values":{"tool":"Camera3D1"},"sample":{"tool":"Camera3D1","input_id":"Translate.Z","start":1,"end":2},
       "links":{"tool":"Camera3D1"},"fusion_export":{"item":"main"},"fusion_run":{"run":"return function(ctx) return {} end","args":{"probe":"visible"}},
       "fusion_paste":{"settings":"{}"},"set_keys":{"tool":"T","input":"Size","keys":{"1":{"value":1}}},"still":{"frame":0},
-      "render_presets":{},"render_jobs":{},"render_add":{"settings":{"TargetDir":"/tmp"}},"render_status":{},"render_delete":{"job":"j"},
-      "render_start":{"confirm":True}}
+      "node_still":{"tool":"ARE_Canvas","frame":1830}}
     for name,args in examples.items():
         result=getattr(server,name)(**args)
         assert result is not None, name
@@ -52,12 +49,6 @@ def test_frames_tools_use_cli_client(monkeypatch):
     monkeypatch.setattr(server.frames_cli, "request", lambda url, data=None: {"id":"q1","title":data["title"]} if data else {"frames":[{"section":"UAE"}],"requests":[]})
     assert server.frames_ask("Question", [{"key":"uae.a","label":"A"}])["id"] == "q1"
     assert len(server.frames_get("UAE")["frames"]) == 1
-
-
-def test_render_guards(tmp_path,monkeypatch):
-    setup_fake(tmp_path,monkeypatch)
-    with pytest.raises(ValueError,match="confirm=true"): server.render_start()
-    with pytest.raises(ValueError,match="TargetDir"): server.render_add(settings={})
 
 
 def test_lock_busy_message(tmp_path,monkeypatch):

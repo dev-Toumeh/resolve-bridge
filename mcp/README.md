@@ -1,26 +1,40 @@
 # Resolve bridge MCP server
 
-This FastMCP stdio server exposes the Lua mailbox bridge to Claude Code and Codex. It wraps the existing `bridge/claude_bridge_client.py` and `bridge/bridgecli.py`; Resolve must already be running the existing `claude_bridge.lua` script for live calls.
+Studio-only FastMCP stdio server wrapping `bridge/claude_bridge_client.py`.
+Keep Resolve Studio open with external scripting enabled. Each request executes the Lua
+operation directly via `fusion:Execute`; JSON comes back through `fusion:GetData`.
+No script needs to be started from Resolve's menus.
 
-Install the runtime and test dependencies from the repository root:
+Install dependencies with `.venv/bin/pip install -r mcp/requirements.txt`.
+Run `./.venv/bin/python -m pytest -q` for offline checks, or
+`.venv/bin/python mcp/server.py --list-tools` for tool names and arguments.
+Tests set `CLAUDE_BRIDGE_FAKE=1` to disable live connections.
 
-```sh
-.venv/bin/pip install -r mcp/requirements.txt
-```
+Tools cover project/timeline/media inspection, Fusion inspection and edits, screenshots,
+and the local frames page and journal. Render queue, marker and media import operations
+are provided by the **`davinci-resolve` MCP**.
 
-Run offline tests with `.venv/bin/python -m pytest mcp/tests -q`. Inspect the registered tool names and arguments with `.venv/bin/python mcp/server.py --list-tools`.
+- `still(frame, item, name)` exports the timeline image on any page, verifies the seek,
+  restores the playhead, and returns a PNG path and JPEG preview.
+- `stills(frames, item="main", sheet="")` exports frames and a labelled contact sheet.
+- `snap(page="")` captures the Resolve window using `bridge/snap_window.sh`. An optional
+  page is opened through the API; the previous page is restored even if capture fails.
+  Returns `{path, preview}`. macOS Screen Recording permission is needed.
+- `node_still(tool, frame, item="main")` renders one 2D Fusion output to PNG through a
+  temporary Saver, deletes it inside one undo block, and returns `{path, preview, width, height}`.
+  It preserves the page and comp time. 3D output returns `3D output: not supported yet`.
+  If Resolve rejects `comp:Render`, the error is returned without trying another render route.
 
-Tools cover bridge status, project and timeline inspection, marker/media edits, Fusion inspection and edits, still export/contact sheets, render queue actions, and the local frames page. `frames_ask(title, fields)` posts a nonblocking keyframe question; `frames_get(section)` reads frames and open requests. `sample` and `links` use the existing `bridgecli` Lua builders. `fusion_run.run` accepts Lua function code or a path to a Lua file; `fusion_paste.settings` accepts .setting text or a path. Exported stills are moved into `bridge/snaps/`; contact sheets are written to the requested `sheet` path.
+Images live in `bridge/snaps/`; JPEG previews have a maximum dimension of 1600 pixels.
+Contact sheets use the requested `sheet` path. `bridge_status` reports `{running, product, version}`.
 
-`fusion_run` merges its optional `args` into `ctx.args` and runs as one undo step. `fusion_paste` also runs as one undo step; reconnect links to tools outside the pasted group with `fusion_run`. `set_keys` accepts `{frame: {value, LH: [frame,value], RH: [frame,value]}}`, with absolute handles converted for Resolve. `sample` returns a largest-jump check. Results from `fusion_export`, `fusion_tools`, `links`, and `sample` are capped near 20,000 characters; a capped reply reports the omitted count and asks the caller to narrow the request.
-
-Edits use the client's normal `Project.db` backup policy and edit-operation set. A process lock serializes mailbox access. `render_start` requires `confirm=true`, and `render_add` requires `settings.TargetDir`. Read-value safety remains enforced by the Lua bridge, which only reads Number, Point, Text, and FuID inputs.
-
-The bridge client supports these test/deployment overrides, without changing its defaults:
-
-- `CLAUDE_BRIDGE_PREFS`: Fusion.prefs path
-- `CLAUDE_BRIDGE_MAILBOX`: bridge mailbox directory
-- `CLAUDE_BRIDGE_PROJECTS`: Resolve projects directory
+`fusion_run.run` accepts Lua function code or a Lua file path; its optional `args` are merged
+into `ctx.args`. `fusion_paste.settings` accepts settings text or a file path. Both use one
+undo block. `set_keys` accepts absolute handles, and `sample` returns a jump check.
+`read_values` reads only Number, Point, Text and FuID inputs. Large inspection replies are
+capped near 20,000 characters. A process lock serializes direct requests and screenshots.
+Fusion edits retain the client's 30-minute database backup policy.
+`CLAUDE_BRIDGE_PROJECTS` can override Studio's project-library directory.
 
 ## Register after review
 

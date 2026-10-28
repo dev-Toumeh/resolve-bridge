@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCP stdio server for the Resolve bridge (Studio direct, or the Lua mailbox)."""
+"""MCP stdio server for the Resolve bridge (Resolve Studio direct)."""
 import inspect
 import json
 import statistics
@@ -88,14 +88,10 @@ def _tool_result(name, result):
 
 def _call(op, args):
     try:
-        if op == "render_start" and args.get("confirm") is not True:
-            raise ValueError("render_start requires confirm=true")
-        if op == "render_add" and not (args.get("settings") or {}).get("TargetDir"):
-            raise ValueError("render_add needs settings.TargetDir")
         with bridge_lock():
             if op == "bridge_status":
                 state = bridge.bridge_state()
-                return {"running": bridge.running(state), "status": state["Status"], "next": state["Next"]}
+                return state
             ans = bridge.call(op, args, timeout_for(op))
     except SystemExit as stop:
         # The CLI client uses SystemExit for bridge-down and timeout errors. In
@@ -108,9 +104,7 @@ def _call(op, args):
 # Tool argument schemas mirror Lua op arguments. Each parameter is optional unless required.
 SPECS = {
 "ping": {}, "info": {}, "projects": {}, "timelines": {}, "tracks": {"timeline":str},
-"clips": {"timeline":str,"type":str,"track":int}, "markers": {"timeline":str}, "media": {"depth":int}, "settings": {"name":str},
-"marker_add": {"frame":int,"color":str,"name":str,"note":str,"duration":int,"customData":str,"timeline":str},
-"marker_delete": {"frame":int,"customData":str,"timeline":str}, "media_import": {"paths":list,"bin":str},
+"clips": {"timeline":str,"type":str,"track":int}, "media": {"depth":int}, "settings": {"name":str},
 "fusion_comps": {"item":str,"type":str,"track":int,"timeline":str}, "fusion_tools": {"item":str,"comp":str,"type":str,"track":int,"timeline":str},
 "read_values": {"tool":str,"ids":list,"item":str,"comp":str,"type":str,"track":int,"timeline":str},
 "sample": {"tool":str,"input_id":str,"start":int,"end":int,"step":int,"item":str}, "links": {"tool":str,"item":str},
@@ -118,9 +112,8 @@ SPECS = {
 "fusion_run": {"run":str,"args":dict,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
 "fusion_paste": {"settings":str,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
 "set_keys": {"tool":str,"input":str,"keys":dict,"absolute":bool,"item":str,"comp":str,"label":str},
-"still": {"frame":int,"item":str,"name":str,"settle":float}, "render_presets": {}, "render_jobs": {},
-"render_add": {"settings":dict,"preset":str}, "render_status": {"job":str}, "render_delete": {"job":str},
-"render_start": {"job":str,"confirm":bool},
+"still": {"frame":int,"item":str,"name":str},
+"node_still": {"tool":str,"frame":int,"item":str},
 }
 # What each tool does and its traps: the text Claude and Codex read when choosing a tool.
 DOCS = {
@@ -128,11 +121,8 @@ DOCS = {
 "info": "Resolve, project, timeline, size and fps.",
 "projects": "List projects.", "timelines": "List timelines.",
 "tracks": "List timeline tracks.", "clips": "List clips on a track.",
-"markers": "List timeline markers.", "media": "List media-pool contents.",
+"media": "List media-pool contents.",
 "settings": "Read project settings.",
-"marker_add": "Add a marker; frame 0 is timeline start.",
-"marker_delete": "Delete a marker by frame or customData.",
-"media_import": "Import paths into a media-pool bin.",
 "fusion_comps": "List an item's Fusion comps.", "fusion_tools": "List comp tools and links.",
 "read_values": "Read Number/Point/Text/FuID only; never read image/3D inputs.",
 "sample": "Sample a Number input and report its largest jump.",
@@ -141,13 +131,11 @@ DOCS = {
 "fusion_run": "Run Lua in one undo step. Never GetInput image/3D inputs.",
 "fusion_paste": "Paste settings in one undo step; reconnect external links separately.",
 "set_keys": "Set keys with absolute LH/RH handles; return jump check.",
-"still": "Export one frame plus JPEG preview; restore page/playhead.",
-"render_presets": "List render presets.", "render_jobs": "List render jobs.",
-"render_add": "Add, but do not start, a job. settings.TargetDir is required.",
-"render_status": "Read render status.", "render_delete": "Delete a render job.",
-"render_start": "Start render only when requested; confirm=true is required.",
+"still": "Export one timeline frame on any page; restore playhead; return JPEG preview.",
+"node_still": "Render one Fusion tool at one frame via a temporary Saver; 2D output only.",
 }
-REQUIRED = {"marker_add":{"frame"},"media_import":{"paths"},"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"},"render_add":{"settings"},"render_delete":{"job"}}
+
+REQUIRED = {"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"},"node_still":{"tool","frame"}}
 
 def _run_lua(code, item="main"):
     """Lua function text sent as code (via a temp .lua file and "@lua:"), the way
@@ -163,7 +151,7 @@ def register(name, fields):
     params=[]; annotations={}
     for field, typ in fields.items():
         annotations[field] = typ
-        default = inspect.Parameter.empty if field in REQUIRED.get(name,set()) else None
+        default = inspect.Parameter.empty if field in REQUIRED.get(name,set()) else ("main" if name == "node_still" and field == "item" else None)
         params.append(inspect.Parameter(field, inspect.Parameter.KEYWORD_ONLY, default=default, annotation=typ))
     def impl(**kwargs):
         a={k:v for k,v in kwargs.items() if v is not None}
@@ -198,7 +186,7 @@ def register(name, fields):
             return _tool_result(name, result)
         if name == "links":
             return _tool_result(name, _run_lua(bridgecli.make_lua("links",a), a.get("item","main")))
-        if name == "still":
+        if name in {"still", "node_still"}:
             result=_call(name,a)
             if result.get("path"):
                 result.update(bridge.keep_still(Path(result["path"])))
@@ -214,8 +202,17 @@ for tool_name, fields in SPECS.items(): register(tool_name,fields)
 
 @mcp.tool()
 def bridge_status() -> dict:
-    """Bridge heartbeat. Only one bridge session at a time."""
+    """Studio running state, product and version."""
     return _call("bridge_status",{})
+
+@mcp.tool()
+def snap(page: str = "") -> dict:
+    """Capture the Resolve window with JPEG preview; optionally change page and restore it."""
+    try:
+        with bridge_lock():
+            return bridge.snap(page)
+    except SystemExit as stop:
+        raise RuntimeError(str(stop)) from stop
 
 @mcp.tool()
 def frames_ask(title: str, fields: list[dict]) -> dict:
@@ -260,5 +257,5 @@ def stills(frames: list[int], item: str="main", sheet: str="") -> dict:
 if __name__ == "__main__":
     if "--list-tools" in sys.argv:
         for n, fields in SPECS.items(): print(n + "(" + ", ".join(fields) + ")")
-        print("bridge_status()\nstills(frames, item, sheet)")
+        print("bridge_status()\nsnap(page)\nstills(frames, item, sheet)")
     else: mcp.run()

@@ -1,4 +1,4 @@
-# Tests use the fake mailbox bridge, never the live Resolve Studio.
+# Disable live Studio connections in all tests, including subprocesses.
 import os
 
-os.environ["CLAUDE_BRIDGE_DIRECT"] = "0"
+os.environ["CLAUDE_BRIDGE_FAKE"] = "1"
