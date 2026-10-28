@@ -114,63 +114,42 @@ def nearest_on_path(path, point):
     return q[i], float(np.linalg.norm(q[i]-point))
 
 
+# Label placement. A city names a side; the box goes right beside the dot on that side.
+# Label-canvas px (1000 px = the plane's width), x right, y up, measured from the station.
+RING_PX = 26  # dot ring outer radius: 46 px ring + its border
+SIDES = {'n': (0, 1), 's': (0, -1), 'e': (1, 0), 'w': (-1, 0),
+         'ne': (1, 1), 'nw': (-1, 1), 'se': (1, -1), 'sw': (-1, -1)}
+
+
+def label_offset(side, gap, bw, bh, ring=RING_PX):
+    """Box centre from the station: the box edge facing the dot (on a diagonal, its
+    corner) `gap` px outside the ring. bw, bh: box size in label-canvas px."""
+    sx, sy = SIDES[side]
+    if sx and sy:
+        d = (ring + gap) / 2 ** .5
+        return sx * (bw / 2 + d), sy * (bh / 2 + d)
+    return sx * (bw / 2 + ring + gap), sy * (bh / 2 + ring + gap)
+
+
 def clone_city(template, item, station, scale, control):
+    if __package__:
+        from .city_label import build_city_label
+    else:
+        from city_label import build_city_label
     source = item.get('template_group', 'SAU_City_Riyadh')
-    name = item['country'] + '_City_' + item['name']
-    text = tool_block(template, source).replace(source, name)
-    text = re.sub(r'SAU_\w+_Rail_Edge_1', control, text)
-    # One public scene output. User's exported template also had an alias.
-    a, b = block_span(text, r'Output2\s*=\s*InstanceOutput\s*\{')
-    text = text[:a] + text[b:]
-    text = re.sub(r'\n\s*,(?=\s*\})', '', text)
-    size = value(text, name+'_Plane', 'Transform3DOp.Scale.X')*scale
-    # Preserve live box/text styling and the user's precise text-centering offset.
-    shape = tool_block(text, name+'_Box_Shape')
-    old_y = value(text, name+'_Box_Shape', 'Translate.Y')/.6+.5
-    old_x = value(text, name+'_Box_Shape', 'Translate.X')+.5
-    center = re.search(r'Center = Input \{ Value = \{ ([^}]+)', tool_block(text,name+'_Text'))
-    tx, ty = map(float, center[1].split(',')[:2])
-    centre_delta = (tx-old_x, ty-old_y)
-    width = item.get('box', [.0363*len(item['arabic'].replace(' ',''))+.044, .1045])[0]
-    text = replace_input(text,name+'_Box_Shape','Width',f'Value = {width:.8f},')
-    for axis in ('X','Y'):
-        text = replace_input(text,name+'_Box_Shape','Translate.'+axis,'Value = 0,')
-    text = replace_input(text,name+'_Text','Center',
-                         'Value = { %.8f, %.8f },' % (.5+centre_delta[0],.5+centre_delta[1]))
-    text = replace_input(text,name+'_Text','StyledText', 'Value = '+json.dumps(item['arabic'],ensure_ascii=False)+',')
-    # Shared, native pop spline retains the source's 0 → 1.15 → 1 cadence.
-    spline_name = name+'_Dot_PopSize'
-    old = tool_block(text,spline_name)
-    a,b = block_span(old,r'KeyFrames\s*=\s*\{')
-    f = item['pop']
-    keys = 'KeyFrames = { [%d] = {0, Flags={Linear=true}}, [%d]={1.15,Flags={Linear=true}}, [%d]={1,Flags={Linear=true}} }' % (f,f+6,f+10)
-    text = text.replace(old,old[:a]+keys+old[b:],1)
-    # The dot retains the source canvas anchor and its user-fixed Z.
-    sx,sy = (station[0]/3840-.5)*2, (.5-station[1]/2160)*1.125
-    ax,ay = .2,.25
-    offset = item['placement']['offset']
-    dx,dy = offset[0]*scale/4437,offset[1]*scale/4437
-    for suffix in ('_Plane','_Dot_Plane'):
-        for axis in 'XYZ':
-            text = replace_input(text,name+suffix,'Transform3DOp.Scale.'+axis,f'Value = {size:.10f},')
-    for axis,val in (('X',sx-(ax-.5)*size),('Y',sy-(ay-.5)*.6*size)):
-        text = replace_input(text,name+'_Dot_Plane','Transform3DOp.Translate.'+axis,f'Value = {val:.10f},')
-    angle='(Camera3D1.Transform3DOp.Rotate.Z * pi / 180)'
-    for axis,expr in (
-        ('X',f'{sx:.10f} + cos{angle} * {dx:.10f} - sin{angle} * {dy:.10f}'),
-        ('Y',f'{sy:.10f} + sin{angle} * {dx:.10f} + cos{angle} * {dy:.10f}')):
-        text=replace_input(text,name+'_Plane','Transform3DOp.Translate.'+axis,f'Expression = "{expr}",')
-    # Label centred in its canvas; animate about the station, not canvas centre.
-    text=replace_input(text,name+'_Pop','Pivot',
-                       'Value = { %.8f, %.8f },' % (.5-offset[0]/1000,.5-offset[1]/600))
-    return '{ Tools = ordered() {\n'+text+'\n} }\n', {
-        'group':name,'template_group':source,'station_detail_px':station.tolist(),
-        'station_world':[sx,sy],'scale_factor':scale,'plane_scale':size,
-        'offset_world':[dx,dy],'pop':f,'settled':f+10,
-        'box_canvas':[width*1000,value(text,name+'_Box_Shape','Height')*1000],
-        'label_centre_world_at_roll_0':[sx+dx,sy+dy],
-        'dot_z':value(text,name+'_Dot_Plane','Transform3DOp.Translate.Z'),
-        'label_z':value(text,name+'_Plane','Transform3DOp.Translate.Z')}
+    width, height = item.get('box', [
+        .0363*len(item['arabic'].replace(' ', ''))+.044,
+        value(template, source+'_Box_Shape', 'Height')])
+    placement = item['placement']
+    offset = placement['offset'] if 'offset' in placement else label_offset(
+        placement['side'], placement.get('gap', 8), width*1000, height*1000)
+    spec = dict(group=item['country']+'_City_'+item['name'], arabic=item['arabic'],
+                station_detail_px=list(station), offset_px=list(offset), appear=item['pop']+6,
+                fade=item.get('fade', {'on': False}), leader=item.get('leader', False),
+                colour_control=control, scale=scale, box=[width, height], template_group=source)
+    text, report = build_city_label(spec, template)
+    report['placement'] = placement
+    return text, report
 
 
 def build_country(cfg, country, lines, out, load, with_argv):

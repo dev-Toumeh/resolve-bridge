@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""MCP stdio server for the existing Resolve Lua mailbox bridge."""
+"""MCP stdio server for the Resolve bridge (Studio direct, or the Lua mailbox)."""
 import inspect
 import json
 import statistics
 import sys
 import tempfile
+import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +51,11 @@ class CompactFastMCP(FastMCP):
 
 
 mcp = CompactFastMCP("resolve-bridge")
+
+_frames_path = Path(__file__).resolve().parents[1] / "frames" / "frames.py"
+_frames_spec = importlib.util.spec_from_file_location("resolve_bridge_frames_cli", _frames_path)
+frames_cli = importlib.util.module_from_spec(_frames_spec)
+_frames_spec.loader.exec_module(frames_cli)
 
 MAX_TOOL_RESULT_CHARS = 20_000
 CAPPED_TOOLS = {"fusion_export", "fusion_tools", "links", "sample"}
@@ -210,6 +216,32 @@ for tool_name, fields in SPECS.items(): register(tool_name,fields)
 def bridge_status() -> dict:
     """Bridge heartbeat. Only one bridge session at a time."""
     return _call("bridge_status",{})
+
+@mcp.tool()
+def frames_ask(title: str, fields: list[dict]) -> dict:
+    """Ask for keyframes in the local frames page."""
+    frames_cli.ensure(frames_cli.port_default(), frames_cli.data_default(), frames_cli.open_default())
+    return frames_cli.request(f"http://127.0.0.1:{frames_cli.port_default()}/api/requests", {"title": title, "fields": fields})
+
+@mcp.tool()
+def frames_get(section: str = "") -> dict:
+    """Read saved frames and open questions."""
+    frames_cli.ensure(frames_cli.port_default(), frames_cli.data_default(), frames_cli.open_default())
+    state = frames_cli.request(f"http://127.0.0.1:{frames_cli.port_default()}/api/state")
+    return {"frames": [row for row in state["frames"] if not section or row.get("section") == section],
+            "requests": [row for row in state["requests"] if row["status"] == "open"]}
+
+@mcp.tool()
+def journal_get(q: str = "", tag: str = "") -> str:
+    """Read finished project jobs before building anything; search tasks, notes and links."""
+    import journal
+    return journal.get(q, text=True, tag=tag or None)
+
+@mcp.tool()
+def journal_add(who: str, project: str, task: str, link: str, more: str = "", tags: list[str] | None = None) -> dict:
+    """Record a finished job (who: claude/codex/user; task: one line, <=120 chars)."""
+    import journal
+    return journal.add(who, project, task, link, more, tags=tags)
 
 @mcp.tool()
 def stills(frames: list[int], item: str="main", sheet: str="") -> dict:

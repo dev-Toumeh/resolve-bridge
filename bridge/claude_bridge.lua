@@ -17,7 +17,10 @@
 -- (2026-10-26). Scripts-menu scripts run as their own process, so Resolve's
 -- interface stays responsive meanwhile.
 
-local MAILBOX = [[/Users/naseemtoumeh/Library/Containers/com.blackmagic-design.DaVinciResolveLite/Data/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/.claude_lua_bridge]]
+-- Studio (2026-10-28): the client runs one request through fusion:Execute with CLAUDE_BRIDGE_CALL
+-- = { id, op, args } and CLAUDE_BRIDGE_MAILBOX set; see the end of this file.
+local MAILBOX = CLAUDE_BRIDGE_MAILBOX or [[/Users/naseemtoumeh/Library/Containers/com.blackmagic-design.DaVinciResolveLite/Data/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/.claude_lua_bridge]]
+local CALL = CLAUDE_BRIDGE_CALL
 -- Seconds between looks at the mailbox, and of silence before it stops by
 -- itself.
 local POLL = 0.25
@@ -29,7 +32,71 @@ local fu = fusion or bmd.scriptapp("Fusion")
 local app = resolve or bmd.scriptapp("Resolve")
 
 local function pref(key, value) fu:SetPrefs("Global.ClaudeBridge." .. key, value) end
-local function save() fu:SavePrefs() end
+-- Resolve 21.1.2 (App Store update, 2026-10-28): fusion:SavePrefs is nil. Use the first object
+-- that still saves; if none does, stop with a list of what exists (the Console shows errors).
+local saver = CALL and fu
+if not CALL then for _, get in ipairs({ function() return fu end, function() return bmd.scriptapp("Fusion") end,
+    function() return app:Fusion() end, function() return comp end }) do
+  local ok, obj = pcall(get)
+  if ok and obj and pcall(function() return obj.SavePrefs end) and obj.SavePrefs then saver = obj break end
+end end
+if not saver then
+  local r = {}
+  for _, k in ipairs({ "SetPrefs", "GetPrefs", "SavePrefs", "LoadPrefs", "GetPrefsFile", "MapPath" }) do
+    local ok, v = pcall(function() return fu[k] end); r[#r + 1] = "fusion." .. k .. "=" .. (ok and type(v) or "ERR")
+  end
+  for _, k in ipairs({ "writefile", "readfile", "fileexists", "createdir" }) do
+    local ok, v = pcall(function() return bmd[k] end); r[#r + 1] = "bmd." .. k .. "=" .. (ok and type(v) or "ERR")
+  end
+  r[#r + 1] = "io=" .. type(io)
+  r[#r + 1] = "jit=" .. type(jit)
+  local okf, ffi = pcall(require, "ffi"); r[#r + 1] = "ffi=" .. (okf and type(ffi) or "no")
+  if okf and ffi then
+    local okc = pcall(function() ffi.cdef("typedef struct FILE FILE; FILE *fopen(const char*, const char*); int fputs(const char*, FILE*); int fclose(FILE*);") end)
+    local okw = okc and pcall(function()
+      local fh = ffi.C.fopen(MAILBOX .. "/probe_ffi.txt", "w"); ffi.C.fputs("ffi works", fh); ffi.C.fclose(fh) end)
+    r[#r + 1] = "ffi.fopen_write=" .. tostring(okw)
+  end
+  for _, k in ipairs({ "execute", "rename", "remove", "getenv", "tmpname" }) do r[#r + 1] = "os." .. k .. "=" .. type(os and os[k]) end
+  r[#r + 1] = "package.loadlib=" .. type(package and package.loadlib)
+  local okc2, c = pcall(function() return fu:GetCurrentComp() end)
+  if okc2 and c then
+    -- route 1: an answer as custom data on MediaOut1, written with SaveSettings (nodes untouched)
+    local okt, t = pcall(function() return c:FindTool("MediaOut1") end)
+    if okt and t then
+      local okw = pcall(function()
+        t:SetData("ClaudeProbe", "savesettings works")
+        t:SaveSettings(MAILBOX .. "/probe_savesettings.setting")
+        t:SetData("ClaudeProbe", nil)
+      end)
+      r[#r + 1] = "MediaOut1.SaveSettings=" .. tostring(okw) .. " exists=" .. tostring(bmd.fileexists(MAILBOX .. "/probe_savesettings.setting"))
+    else r[#r + 1] = "MediaOut1=none" end
+  else r[#r + 1] = "comp=none" end
+  -- Resolve's own exports (they write files as their normal job)
+  local function try(name, f)
+    local ok, res = pcall(f); r[#r + 1] = name .. "=" .. (ok and tostring(res) or ("ERR " .. tostring(res)))
+  end
+  local pm = app:GetProjectManager(); local project = pm and pm:GetCurrentProject()
+  local tl = project and project:GetCurrentTimeline()
+  try("export_comp", function()
+    local item = tl:GetCurrentVideoItem()
+    local cc = fu:GetCurrentComp(); if cc then cc:SetData("ClaudeProbe", "export carries data") end
+    local ok = item:ExportFusionComp(MAILBOX .. "/probe_export.comp", 1)
+    if cc then cc:SetData("ClaudeProbe", nil) end
+    return tostring(ok) .. "/" .. tostring(bmd.fileexists(MAILBOX .. "/probe_export.comp"))
+  end)
+  try("export_meta", function()
+    local mp = project:GetMediaPool(); local clips = mp:GetRootFolder():GetClipList()
+    local ok = mp:ExportMetadata(MAILBOX .. "/probe_meta.csv", { clips[1] })
+    return tostring(ok) .. "/" .. tostring(bmd.fileexists(MAILBOX .. "/probe_meta.csv"))
+  end)
+  try("export_edl", function()
+    local ok = tl:Export(MAILBOX .. "/probe_tl.edl", app.EXPORT_EDL, app.EXPORT_NONE)
+    return tostring(ok) .. "/" .. tostring(bmd.fileexists(MAILBOX .. "/probe_tl.edl"))
+  end)
+  error("claude_bridge: no SavePrefs in this Resolve. CLAUDE PROBE: " .. table.concat(r, " | "))
+end
+local function save() saver:SavePrefs() end
 
 -- JSON, enough for answers: tables with 1..n keys are arrays, others objects.
 local function json(v)
@@ -336,7 +403,18 @@ function OPS.fusion_paste(args)
   end)
   comp:EndUndo(true)
   if not ok then error(err) end
-  return { pasted = true }
+  -- Paste can quietly add nothing (2026-10-26): look every top-level tool up.
+  local names, missing = {}, {}
+  for name in pairs(type(settings.Tools) == "table" and settings.Tools or {}) do
+    if name ~= "__ctor" then
+      names[#names + 1] = name
+      if not comp:FindTool(name) then missing[#missing + 1] = name end
+    end
+  end
+  if #missing > 0 then
+    error("paste added nothing for: " .. table.concat(missing, ", ") .. " (retry once)")
+  end
+  return { pasted = true, tools = names }
 end
 
 -- Read scalar/value inputs only; image and 3D inputs can hang Resolve.
@@ -536,10 +614,33 @@ function OPS.marker_delete(args)
   return { deleted = tl:DeleteMarkerAtFrame(args.frame) }
 end
 
--- The loop: one request at a time, in order.
+-- Studio: one request, answered in fusion:SetData (memory, read back by the client); no loop.
+if CALL then
+  CLAUDE_BRIDGE_CALL = nil
+  local answer
+  if OPS[CALL.op] then
+    local ok, result = pcall(OPS[CALL.op], type(CALL.args) == "table" and CALL.args or {})
+    answer = { id = CALL.id, ok = ok, result = ok and result or nil, error = (not ok) and tostring(result) or nil }
+  else
+    answer = { id = CALL.id, ok = false, error = "unknown op " .. tostring(CALL.op) }
+  end
+  fu:SetData("ClaudeBridge.Response", json(answer))
+  return
+end
+
+-- Run by the Studio client without a request: never start the loop below, which would block
+-- Fusion's script thread for hours (happened 2026-10-28).
+if CLAUDE_BRIDGE_MAILBOX then return end
+
+-- The loop (App Store build): one request at a time, in order.
 -- GetPrefs returns nothing at all (not nil) for a key never set.
 local saved = fu:GetPrefs("Global.ClaudeBridge.Next")
 local nextId = tonumber(saved) or 1
+-- One bridge at a time: starting it again (or a second copy left running) made two loops answer
+-- the same request, one of them "skipped" (2026-10-27). Each start claims the bridge with a token;
+-- an older copy that sees a newer token stops at once, without touching Status.
+local token = os.time() .. "-" .. math.floor(os.clock() * 1e6)
+pref("Instance", token)
 pref("Status", "running")
 pref("Started", os.date("%Y-%m-%d %H:%M:%S"))
 pref("Beat", os.time())
@@ -548,9 +649,13 @@ print("claude_bridge: running, waiting for request " .. nextId)
 
 local lastRequest = os.time()
 local stopping = false
+local replaced = false
 while not stopping do
   local file = string.format("%s/req_%06d.lua", MAILBOX, nextId)
-  if bmd.fileexists(file) then
+  if fu:GetPrefs("Global.ClaudeBridge.Instance") ~= token then
+    replaced = true
+    break
+  elseif bmd.fileexists(file) then
     -- Mark the request as running before touching it: if it crashes Resolve, the next
     -- start finds Busy == this id and skips it instead of crashing again.
     local busy = fu:GetPrefs("Global.ClaudeBridge.Busy") -- nothing at all when never set
@@ -573,8 +678,8 @@ while not stopping do
     else
       answer = { id = nextId, ok = false, error = "unknown op " .. tostring(req.op) }
     end
-    local op = type(req) == "table" and req.op or "?"
-    print(string.format("claude_bridge: %d %s %s", nextId, tostring(op), answer.ok and "ok" or ("failed: " .. tostring(answer.error))))
+    -- No print per request: Console printing from this script thread can crash Resolve
+    -- (FusionDoc::PrintF waiting on a mutex, 2026-10-27 15:55). The answer is in the prefs.
     nextId = nextId + 1
     pref("Response", json(answer))
     pref("Next", nextId)
@@ -590,6 +695,8 @@ while not stopping do
     bmd.wait(POLL)
   end
 end
-pref("Status", "stopped")
-save()
+if not replaced then
+  pref("Status", "stopped")
+  save()
+end
 print("claude_bridge: stopped")

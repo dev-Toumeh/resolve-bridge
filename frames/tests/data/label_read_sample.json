@@ -1,0 +1,250 @@
+{
+  "labels": [
+    {
+      "group": "QAT_City_Doha",
+      "text": "الدوحة",
+      "station": [
+        -0.00369081888,
+        -0.07117698794
+      ],
+      "scale": 0.1646989496,
+      "anchor_error": [
+        -1.999999818536e-11,
+        3.9999989431827e-11
+      ],
+      "offset": [
+        154.94163054456,
+        76.291630459797
+      ],
+      "expression": [
+        "-0.0036908189 + cos(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0255187238 - sin(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0125651514",
+        "-0.0711769879 + sin(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0255187238 + cos(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0125651514"
+      ],
+      "shift": {
+        "text_offset": [
+          0,
+          0
+        ],
+        "pop_center": [
+          0,
+          0
+        ],
+        "box_translate": [
+          0,
+          0
+        ]
+      },
+      "leader": false,
+      "size_spline": "QAT_City_Doha_PopSize",
+      "size_keys": [
+        [
+          2870,
+          0
+        ],
+        [
+          2876,
+          1.15
+        ],
+        [
+          2880,
+          1
+        ]
+      ],
+      "box": [
+        261.8,
+        104.5
+      ]
+    },
+    {
+      "group": "QAT_City_Salwa",
+      "text": "سلوى",
+      "station": [
+        -0.02502696468,
+        -0.08983123114
+      ],
+      "scale": 0.1646989496,
+      "anchor_error": [
+        -2.0000001654807e-11,
+        3.9999989431827e-11
+      ],
+      "offset": [
+        -118.64163036532,
+        76.291630459797
+      ],
+      "expression": [
+        "-0.0250269647 + cos(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * -0.0195401519 - sin(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0125651514",
+        "-0.0898312311 + sin(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * -0.0195401519 + cos(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0125651514"
+      ],
+      "shift": {
+        "text_offset": [
+          0,
+          0
+        ],
+        "pop_center": [
+          0,
+          0
+        ],
+        "box_translate": [
+          0,
+          0
+        ]
+      },
+      "leader": false,
+      "size_spline": "QAT_City_Salwa_PopSize",
+      "size_keys": [
+        [
+          2919,
+          0
+        ],
+        [
+          2925,
+          1.15
+        ],
+        [
+          2929,
+          1
+        ]
+      ],
+      "box": [
+        189.2,
+        104.5
+      ]
+    },
+    {
+      "group": "UAE_City_AlGhuwaifat",
+      "text": "الغويفات",
+      "station": [
+        -0.00045233788,
+        -0.11060626894
+      ],
+      "scale": 0.1646989496,
+      "anchor_error": [
+        -1.9999999486403e-11,
+        4.0000003309615e-11
+      ],
+      "offset": [
+        191.24163072379,
+        76.291630459797
+      ],
+      "expression": [
+        "-0.0004523379 + cos(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0314972957 - sin(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0125651514",
+        "-0.1106062689 + sin(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0314972957 + cos(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0125651514"
+      ],
+      "shift": {
+        "text_offset": [
+          0,
+          0
+        ],
+        "pop_center": [
+          -182,
+          90.6
+        ],
+        "box_translate": [
+          0,
+          0
+        ]
+      },
+      "leader": false,
+      "size_spline": "UAE_City_AlGhuwaifat_LabelSize",
+      "size_keys": [
+        [
+          1839,
+          0
+        ],
+        [
+          1845,
+          1.15
+        ],
+        [
+          1849,
+          1
+        ],
+        [
+          2000,
+          1
+        ],
+        [
+          2003,
+          1.1
+        ],
+        [
+          2006,
+          0
+        ]
+      ],
+      "box": [
+        334.4,
+        104.5
+      ]
+    },
+    {
+      "group": "UAE_City_Dubai",
+      "text": "دبي",
+      "station": [
+        0.11347533512,
+        -0.07889547374
+      ],
+      "scale": 0.1646989496,
+      "anchor_error": [
+        -1.999998777702e-11,
+        4.0000003309615e-11
+      ],
+      "offset": [
+        0,
+        86.249999981785
+      ],
+      "expression": [
+        "0.1134753351 + cos(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0000000000 - sin(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0142052844",
+        "-0.0788954737 + sin(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0000000000 + cos(Camera3D1.Transform3DOp.Rotate.Z * pi / 180) * 0.0142052844"
+      ],
+      "shift": {
+        "text_offset": [
+          -68,
+          -60
+        ],
+        "pop_center": [
+          0,
+          0
+        ],
+        "box_translate": [
+          -70,
+          -69
+        ]
+      },
+      "leader": false,
+      "size_spline": "UAE_City_Dubai_LabelSize",
+      "size_keys": [
+        [
+          1984,
+          0
+        ],
+        [
+          1990,
+          1.15
+        ],
+        [
+          1994,
+          1
+        ],
+        [
+          2000,
+          1
+        ],
+        [
+          2003,
+          1.1
+        ],
+        [
+          2006,
+          0
+        ]
+      ],
+      "box": [
+        152.9,
+        104.5
+      ]
+    }
+  ],
+  "frame": 2930,
+  "roll": -15.9
+}

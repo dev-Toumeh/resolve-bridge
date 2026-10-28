@@ -82,6 +82,8 @@ local reqs = { { op = "ping" }, { op = "info" }, { op = "projects" }, { op = "ti
   { op = "fusion_tools", args = { item = 'clip "a"\n' } },
   { op = "fusion_export", args = { item = 'clip "a"\n', name = "main" } },
   { op = "fusion_paste", args = { settings = "{ Tools = { } }" } },
+  -- The fake Paste adds nothing: the bridge must say so, not "pasted".
+  { op = "fusion_paste", args = { settings = "{ Tools = ordered() { Ghost = Background { }, }, }" } },
   { op = "read_values", args = { tool = "Map_Wide" } },
   { op = "set_keys", args = { tool="Map_Wide", input="Center", keys={ [10]={value=1,LH={9,0},RH={11,2}}, [12]={value=3} } } },
   { op = "render_presets" }, { op = "render_add", args = { preset="YouTube", settings={TargetDir="/tmp"} } },

@@ -46,6 +46,14 @@ def test_each_registered_op_responds_offline(tmp_path,monkeypatch):
     assert any(op == "fusion_run" and args.get("probe") == "visible" for op,args,_ in fake.calls)
 
 
+def test_frames_tools_use_cli_client(monkeypatch):
+    monkeypatch.setattr(server.frames_cli, "ensure", lambda *args: None)
+    monkeypatch.setattr(server.frames_cli, "port_default", lambda: 19876)
+    monkeypatch.setattr(server.frames_cli, "request", lambda url, data=None: {"id":"q1","title":data["title"]} if data else {"frames":[{"section":"UAE"}],"requests":[]})
+    assert server.frames_ask("Question", [{"key":"uae.a","label":"A"}])["id"] == "q1"
+    assert len(server.frames_get("UAE")["frames"]) == 1
+
+
 def test_render_guards(tmp_path,monkeypatch):
     setup_fake(tmp_path,monkeypatch)
     with pytest.raises(ValueError,match="confirm=true"): server.render_start()

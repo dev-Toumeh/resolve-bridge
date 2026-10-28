@@ -4,7 +4,11 @@
     python3 claude_bridge_client.py <op> ['{"json": "args"}'] [--timeout S]
     python3 claude_bridge_client.py status
 
-The free App Store Resolve has only Lua, without file writing, so the bridge
+With Resolve Studio open (since 2026-10-28) the request runs directly through
+Python external scripting: fusion:Execute runs the bridge's op, the answer
+comes back through fusion:GetData. Nothing has to be started in Resolve.
+
+Fallback (CLAUDE_BRIDGE_DIRECT=0, or no Studio): the free App Store Resolve has only Lua, without file writing, so the bridge
 answers through Fusion's preferences (Global.ClaudeBridge in Fusion.prefs),
 which this reads with LuaJIT (the prefs file is a Lua table). Requests go into
 the mailbox folder as req_NNNNNN.lua, numbered from the bridge's `Next`.
@@ -30,6 +34,15 @@ import sys
 import time
 from pathlib import Path
 
+# Resolve Studio (website build, since 2026-10-28): external scripting works, so requests run
+# directly through fusion:Execute and come back via fusion:GetData. Without Studio (or with
+# CLAUDE_BRIDGE_DIRECT=0) the mailbox below is used, as for the App Store build.
+STUDIO_API = "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting"
+STUDIO_LIB = "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion/fusionscript.so"
+STUDIO_SUPPORT = Path.home() / "Library/Application Support/Blackmagic Design/DaVinci Resolve"
+STUDIO_MAILBOX = Path(os.environ.get("CLAUDE_BRIDGE_STUDIO_MAILBOX", STUDIO_SUPPORT / "Fusion/.claude_lua_bridge"))
+STUDIO_PROJECTS = STUDIO_SUPPORT / "Resolve Project Library/Resolve Projects/Users/guest/Projects"
+BRIDGE_LUA = Path(__file__).resolve().parent / "claude_bridge.lua"
 CONTAINER = Path.home() / "Library/Containers/com.blackmagic-design.DaVinciResolveLite/Data/Library/Application Support"
 PREFS = Path(os.environ.get("CLAUDE_BRIDGE_PREFS", CONTAINER / "Fusion/Profiles/Default/Fusion.prefs"))
 MAILBOX = Path(os.environ.get("CLAUDE_BRIDGE_MAILBOX", CONTAINER / "Blackmagic Design/DaVinci Resolve/Fusion/.claude_lua_bridge"))
@@ -55,7 +68,50 @@ io.write("{", '"Next":', tonumber(b.Next) or 1, ',"Beat":', tonumber(b.Beat) or 
 """
 
 
+_studio = None
+
+
+def studio(fresh: bool = False):
+    """Studio's Fusion object, or None when Studio isn't running or direct mode is off."""
+    global _studio
+    if os.environ.get("CLAUDE_BRIDGE_DIRECT", "1") == "0":
+        return None
+    if _studio is not None and not fresh:
+        return _studio
+    os.environ.setdefault("RESOLVE_SCRIPT_API", STUDIO_API)
+    os.environ.setdefault("RESOLVE_SCRIPT_LIB", STUDIO_LIB)
+    sys.path.append(os.environ["RESOLVE_SCRIPT_API"] + "/Modules")
+    try:
+        import DaVinciResolveScript
+        app = DaVinciResolveScript.scriptapp("Resolve")
+        _studio = app and app.Fusion()
+    except Exception:
+        _studio = None
+    return _studio
+
+
+def direct_call(fu, op: str, args: dict, timeout: float) -> dict:
+    """Runs one request in Studio: the bridge's OPS, without its mailbox loop."""
+    STUDIO_MAILBOX.mkdir(parents=True, exist_ok=True)
+    n = time.time_ns() // 1000 % 10**12  # exact in Lua numbers (%.14g)
+    fu.SetData("ClaudeBridge.Response", None)
+    fu.Execute(f"CLAUDE_BRIDGE_MAILBOX = {long_string(str(STUDIO_MAILBOX))}\n"
+               f"CLAUDE_BRIDGE_CALL = {{ id = {n}, op = {json.dumps(op)}, args = {lua(args)} }}\n"
+               f"dofile({long_string(str(BRIDGE_LUA))})\n")
+    start = time.time()
+    while time.time() < start + timeout:
+        raw = fu.GetData("ClaudeBridge.Response")
+        if raw:
+            answer = json.loads(raw)
+            if answer.get("id") == n:
+                return answer
+        time.sleep(0.1)
+    raise SystemExit(f"no answer from Studio to {op} within {timeout} s")
+
+
 def bridge_state() -> dict:
+    if studio():
+        return {"Next": 0, "Beat": time.time(), "Busy": 0, "Status": "running", "Response": None}
     # The path goes in the environment: luajit would run a file argument.
     env = {**os.environ, "CLAUDE_BRIDGE_PREFS": str(PREFS)}
     out = subprocess.run(["luajit", "-e", READ_PREFS], capture_output=True, text=True, env=env)
@@ -105,7 +161,7 @@ def backup(op: str) -> None:
     if recent:
         return
     name = call("info", {}, 20, quiet=True)["result"]["project"]
-    source = PROJECTS / name / "Project.db"
+    source = (STUDIO_PROJECTS if studio() else PROJECTS) / name / "Project.db"
     target = BACKUPS / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.db"
     # copyfile, not copy2: the copy's own time is what the 30-minute check reads.
     shutil.copyfile(source, target)
@@ -130,6 +186,18 @@ def running(state: dict) -> bool:
 def call(op: str, args: dict, timeout: float, quiet: bool = False) -> dict:
     if not quiet:
         backup(op)
+    fu = studio()
+    if fu:
+        try:
+            return direct_call(fu, op, args, timeout)
+        except SystemExit:
+            raise
+        except Exception:
+            # Studio restarted since the last call: connect again once.
+            fu = studio(fresh=True)
+            if not fu:
+                raise SystemExit("Resolve Studio is not running")
+            return direct_call(fu, op, args, timeout)
     state = bridge_state()
     if not running(state):
         raise SystemExit(f"bridge not running (status {state['Status']}): "
