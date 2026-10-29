@@ -6,6 +6,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import math
+import mimetypes
+import sfx
+from sfx_generate import generate
 import re
 from pathlib import Path
 import subprocess
@@ -110,6 +113,8 @@ def notify(title, count, kind="frames"):
 
 def app(data_path, open_browser=False, port=1745, journal_path=None):
     journal_path = Path(journal_path).expanduser() if journal_path is not None else journal_default()
+    cue_path = Path(data_path).parent / "sfx_cues.json"
+    version_cache = [None, 0]
     class Handler(BaseHTTPRequestHandler):
         def send_json(self, value, status=200):
             raw = json.dumps(value, ensure_ascii=False).encode()
@@ -121,6 +126,61 @@ def app(data_path, open_browser=False, port=1745, journal_path=None):
 
         def do_GET(self):
             parsed = urlparse(self.path)
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            if parsed.path in ("/sounds", "/header.js"):
+                filename = "sounds.html" if parsed.path == "/sounds" else "header.js"
+                raw = (ROOT / filename).read_bytes()
+                self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8" if filename.endswith("html") else "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw); return
+            if parsed.path == "/api/project":
+                self.send_json({"video": read_data(data_path).get("video") or Path(data_path).parent.name}); return
+            if parsed.path == "/api/journal/version":
+                with lock:
+                    version = journal_path.stat().st_mtime_ns if journal_path.exists() else 0
+                    if version_cache[0] != version:
+                        version_cache[:] = [version, len(journal_rows(journal_path))]
+                    self.send_json({"version": version, "count": version_cache[1]})
+                return
+            if parsed.path.startswith("/api/sfx"):
+                try:
+                    if parsed.path == "/api/sfx":
+                        rows = sfx.search(query.get("q", [""])[0], query.get("category", [None])[0], query.get("min", [0])[0], query.get("max", [0])[0])
+                        counts = {}
+                        for row in sfx.index(): counts[row['category']] = counts.get(row['category'], 0) + 1
+                        self.send_json({"sounds": [dict(e, absolute_path=str(sfx.audio_path(e["path"]))) for e in rows], "categories": counts}); return
+                    if parsed.path == "/api/sfx/cues":
+                        with lock: self.send_json(sfx.cues(cue_path))
+                        return
+                    if parsed.path == "/api/sfx/audio":
+                        path = sfx.audio_path(query.get("path", [""])[0])
+                        if not path.is_file(): self.send_json({"error": "Sound not found"}, 404); return
+                        size = path.stat().st_size
+                        start, end, status = 0, size - 1, 200
+                        requested = self.headers.get("Range")
+                        if requested:
+                            match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
+                            if not match or not any(match.groups()):
+                                self.send_json({"error": "Invalid range"}, 416); return
+                            a, b = match.groups()
+                            start = int(a) if a else max(0, size - int(b))
+                            end = min(int(b), size - 1) if a and b else size - 1
+                            if start > end or start >= size:
+                                self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.end_headers(); return
+                            status = 206
+                        self.send_response(status)
+                        self.send_header("Content-Type", mimetypes.guess_type(str(path))[0] or "application/octet-stream")
+                        self.send_header("Accept-Ranges", "bytes")
+                        if status == 206: self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                        self.send_header("Content-Length", str(max(0, end-start+1))); self.end_headers()
+                        with path.open('rb') as audio:
+                            audio.seek(start); remaining = end-start+1
+                            while remaining > 0:
+                                chunk = audio.read(min(65536, remaining))
+                                if not chunk: break
+                                self.wfile.write(chunk); remaining -= len(chunk)
+                        return
+                except (ValueError, TypeError) as error:
+                    self.send_json({"error": str(error)}, 400); return
             if parsed.path == "/journal":
                 raw = (ROOT / "journal.html").read_bytes()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -165,6 +225,27 @@ def app(data_path, open_browser=False, port=1745, journal_path=None):
         def do_POST(self):
             try:
                 obj = self.body()
+                route = urlparse(self.path).path
+                if route == "/api/sfx/generate":
+                    project = read_data(data_path).get("video") or Path(data_path).parent.name
+                    files = generate(obj.get('prompt'), obj.get('seconds'), obj.get('influence', .3), obj.get('takes', 1), obj.get('loop', False), project)
+                    with lock: sfx.reindex()
+                    self.send_json({"files": [str(p.relative_to(sfx.library().resolve())) for p in files]}); return
+                if route == "/api/sfx/reindex":
+                    with lock:
+                        old = {e['path']: (e.get('size'), e.get('mtime')) for e in sfx.index()}
+                        rows = sfx.reindex()
+                    measured = sum(old.get(e['path']) != (e.get('size'), e.get('mtime')) for e in rows)
+                    self.send_json({"count": len(rows), "measured": measured}); return
+                if route == "/api/sfx/cues":
+                    with lock:
+                        changes = obj.get('cues', [obj]) if isinstance(obj, dict) else obj
+                        if isinstance(obj, dict) and obj.get('suggest'):
+                            existing = {r['id'] for r in sfx.cues(cue_path)['cues']}
+                            changes = [dict(id='cue.' + r['id'], frame=r.get('frame'), what=r.get('what', r.get('text', '')))
+                                       for r in read_data(data_path)['frames'] if 'cue.' + r['id'] not in existing]
+                        self.send_json(sfx.cues(cue_path, changes))
+                    return
                 if urlparse(self.path).path == "/api/journal":
                     if not isinstance(obj, dict): raise ValueError("entry must be an object")
                     with lock:
@@ -243,6 +324,10 @@ def app(data_path, open_browser=False, port=1745, journal_path=None):
                         write_data(data_path, data); self.send_json(data)
                         return
                 self.send_json({"error": "not found"}, 404)
+            except RuntimeError as e:
+                self.send_json({"error": str(e)}, 502)
+            except OSError:
+                self.send_json({"error": "Sound storage or indexing failed"}, 500)
             except (ValueError, TypeError, KeyError, json.JSONDecodeError) as e:
                 self.send_json({"error": str(e)}, 400)
 

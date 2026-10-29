@@ -113,7 +113,6 @@ SPECS = {
 "fusion_paste": {"settings":str,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
 "set_keys": {"tool":str,"input":str,"keys":dict,"absolute":bool,"item":str,"comp":str,"label":str},
 "still": {"frame":int,"item":str,"name":str},
-"node_still": {"tool":str,"frame":int,"item":str},
 }
 # What each tool does and its traps: the text Claude and Codex read when choosing a tool.
 DOCS = {
@@ -132,10 +131,9 @@ DOCS = {
 "fusion_paste": "Paste settings in one undo step; reconnect external links separately.",
 "set_keys": "Set keys with absolute LH/RH handles; return jump check.",
 "still": "Export one timeline frame on any page; restore playhead; return JPEG preview.",
-"node_still": "Render one Fusion tool at one frame via a temporary Saver; 2D output only.",
 }
 
-REQUIRED = {"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"},"node_still":{"tool","frame"}}
+REQUIRED = {"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"}}
 
 def _run_lua(code, item="main"):
     """Lua function text sent as code (via a temp .lua file and "@lua:"), the way
@@ -151,7 +149,7 @@ def register(name, fields):
     params=[]; annotations={}
     for field, typ in fields.items():
         annotations[field] = typ
-        default = inspect.Parameter.empty if field in REQUIRED.get(name,set()) else ("main" if name == "node_still" and field == "item" else None)
+        default = inspect.Parameter.empty if field in REQUIRED.get(name,set()) else None
         params.append(inspect.Parameter(field, inspect.Parameter.KEYWORD_ONLY, default=default, annotation=typ))
     def impl(**kwargs):
         a={k:v for k,v in kwargs.items() if v is not None}
@@ -186,7 +184,7 @@ def register(name, fields):
             return _tool_result(name, result)
         if name == "links":
             return _tool_result(name, _run_lua(bridgecli.make_lua("links",a), a.get("item","main")))
-        if name in {"still", "node_still"}:
+        if name == "still":
             result=_call(name,a)
             if result.get("path"):
                 result.update(bridge.keep_still(Path(result["path"])))
@@ -241,6 +239,31 @@ def journal_add(who: str, project: str, task: str, link: str, more: str = "", ta
     return journal.add(who, project, task, link, more, tags=tags)
 
 @mcp.tool()
+def sfx_find(words: list[str] | str | None = None, max_seconds: float = 0, min_seconds: float = 0) -> list[dict]:
+    """Search up to 40 local sounds by words and length, without contacting Resolve."""
+    import sfx
+    query = ' '.join(words) if isinstance(words, list) else (words or '')
+    return [dict(path=str(sfx.audio_path(e['path'])), category=e['category'], seconds=e['seconds'], lufs=e['lufs'])
+            for e in sfx.search(query, minimum=min_seconds, maximum=max_seconds)[:40]]
+
+@mcp.tool()
+def sfx_cues(add: list[dict] | None = None) -> dict:
+    """Read project cues or upsert cue dicts; status defaults to proposed. Use delete:true to remove."""
+    frames_cli.ensure(frames_cli.port_default(), frames_cli.data_default(), frames_cli.open_default())
+    return frames_cli.request(f"http://127.0.0.1:{frames_cli.port_default()}/api/sfx/cues", None if add is None else {"cues": add})
+
+@mcp.tool()
+def sfx_generate(prompt: str, seconds: float = 0, takes: int = 1, influence: float = .3, loop: bool = False) -> list[str]:
+    """Generate ElevenLabs sounds into the project library; seconds=0 means auto."""
+    import sfx
+    from sfx_generate import generate
+    data = frames_cli.frames_server.read_data(frames_cli.data_default())
+    project = data.get('video') or frames_cli.data_default().parent.name
+    paths = generate(prompt, seconds or None, influence, takes, loop, project)
+    with frames_cli.frames_server.lock: sfx.reindex()
+    return [str(p) for p in paths]
+
+@mcp.tool()
 def stills(frames: list[int], item: str="main", sheet: str="") -> dict:
     """Export frames and a labelled contact sheet."""
     if not sheet:
@@ -257,5 +280,5 @@ def stills(frames: list[int], item: str="main", sheet: str="") -> dict:
 if __name__ == "__main__":
     if "--list-tools" in sys.argv:
         for n, fields in SPECS.items(): print(n + "(" + ", ".join(fields) + ")")
-        print("bridge_status()\nsnap(page)\nstills(frames, item, sheet)")
+        print("bridge_status()\nsnap(page)\nstills(frames, item, sheet)\nsfx_find(words, max_seconds, min_seconds)\nsfx_cues(add)\nsfx_generate(prompt, seconds, takes, influence, loop)")
     else: mcp.run()

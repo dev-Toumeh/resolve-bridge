@@ -14,16 +14,15 @@ Tools cover project/timeline/media inspection, Fusion inspection and edits, scre
 and the local frames page and journal. Render queue, marker and media import operations
 are provided by the **`davinci-resolve` MCP**.
 
-- `still(frame, item, name)` exports the timeline image on any page, verifies the seek,
-  restores the playhead, and returns a PNG path and JPEG preview.
+- `still(frame, item, name)` uses Resolve's native `ExportCurrentFrameAsStill`, verifies the seek,
+  restores the playhead, and returns a PNG path and JPEG preview. On Fusion or Deliver, it switches
+  to Color for the export and returns to the original page.
 - `stills(frames, item="main", sheet="")` exports frames and a labelled contact sheet.
 - `snap(page="")` captures the Resolve window using `bridge/snap_window.sh`. An optional
   page is opened through the API; the previous page is restored even if capture fails.
   Returns `{path, preview}`. macOS Screen Recording permission is needed.
-- `node_still(tool, frame, item="main")` renders one 2D Fusion output to PNG through a
-  temporary Saver, deletes it inside one undo block, and returns `{path, preview, width, height}`.
-  It preserves the page and comp time. 3D output returns `3D output: not supported yet`.
-  If Resolve rejects `comp:Render`, the error is returned without trying another render route.
+- The client opens a new Resolve connection for each request. `node_still` was removed on
+  2026-10-29 because its temporary Saver renders preceded a Resolve crash on quit; use `snap` or `still`.
 
 Images live in `bridge/snaps/`; JPEG previews have a maximum dimension of 1600 pixels.
 Contact sheets use the requested `sheet` path. `bridge_status` reports `{running, product, version}`.
@@ -51,3 +50,8 @@ Codex, add to `~/.codex/config.toml`:
 command = "/Users/naseemtoumeh/Projects/resolve-bridge/.venv/bin/python"
 args = ["/Users/naseemtoumeh/Projects/resolve-bridge/mcp/server.py"]
 ```
+
+Sound tools (no Resolve connection required):
+- `sfx_find(words=None, max_seconds=0, min_seconds=0)` returns at most 40 absolute paths with category, seconds and LUFS. Words may be text or a list; zero length bounds are unrestricted.
+- `sfx_cues(add=None)` reads the active Frames project's cue sheet; pass a list of cue dicts to upsert (default status `proposed`), or `{id, delete:true}` to remove.
+- `sfx_generate(prompt, seconds=0, takes=1, influence=0.3, loop=False)` saves and indexes new ElevenLabs takes. Zero seconds means auto; explicit durations are 0.5–22 s, takes 1–4. Uses `ELEVENLABS_API_KEY` or `~/.config/elevenlabs/.env` and never returns the key. `FRAMES_SFX_LIB`, `FRAMES_SFX_LOG`, and `ELEVENLABS_API_URL` support isolated offline testing.

@@ -52,3 +52,20 @@ MCP: call `journal_get(q?)` before starting work and `journal_add(who,project,ta
 
 Tags: add `--tags a,b` (or `#words` in task/more); filter with `list --tag x`, API `?tag=x` (repeat for all), or MCP `journal_get(q?, tag?)` / `journal_add(..., tags?)`; `/api/journal/tags` lists counts.
 Tags: lowercase; a broad tag plus a precise one next to it (`bridge` + `bridge_run`, `bridge` + `bridge_mcp`, `fusion` + `fusion_groups`), and `skill`/`tool` or a project like `gulf_trains`. Edit an entry by POSTing it with its `id` and `"update": true`.
+
+The shared `/header.js` header identifies the video (`video` in the data JSON, or its folder name).
+The journal polls `/api/journal/version` every five seconds while visible and refreshes only on changes.
+`/sounds` browses the indexed library, previews audio with byte ranges, edits the project's
+`sfx_cues.json`, and suggests one cue per frame event. Select a cue before choosing **Add to cue**.
+Library APIs: `GET /api/sfx?q=&category=&min=&max=`, `/api/sfx/audio?path=<relative>`,
+`POST /api/sfx/reindex`, `GET/POST /api/sfx/cues` (single cue, `{"cues": [...]}`, or `{"suggest":true}`).
+Cue deletes use `{"id":"...","delete":true}`. Suggestions preserve existing `cue.<frame id>` rows.
+
+`POST /api/sfx/generate` accepts `prompt`, optional `seconds` (omit for auto), `influence` (0–1),
+`takes` (1–4), and `loop`. It uses `kit/sfx_generate.py`, also runnable as a CLI:
+`./.venv/bin/python kit/sfx_generate.py "short airy whoosh" --seconds 0.6 --takes 3`.
+Set `ELEVENLABS_API_KEY` or put it in `~/.config/elevenlabs/.env`. Keys stay on the server.
+Outputs go under `generated/<project>/` and are reindexed by the HTTP and MCP tools.
+`FRAMES_SFX_LIB` overrides the library; `FRAMES_SFX_LOG` overrides the generation JSONL log;
+`ELEVENLABS_API_URL` overrides the HTTP endpoint for offline tests. The default log is
+`~/edit-projects/davinvi-resolve/naseem-local/sfx_generations.jsonl`.

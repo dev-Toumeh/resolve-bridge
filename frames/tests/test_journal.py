@@ -84,9 +84,9 @@ def test_cli_and_page(service):
     assert cli("list", "--text") == fs.journal_text([added])
     assert cli("list", "--q", "missing", "--text") == ""
     page = request(base, "/journal")
-    assert "Project journal" in page and 'id="search"' in page and 'id="add"' in page
+    assert 'id="shared-header"' in page and 'id="search"' in page and 'id="add"' in page
     assert 'id="tags"' in page and 'name="tags"' in page and "function chip" in page
-    assert 'href="/journal"' in request(base, "/")
+    assert 'src="/header.js"' in request(base, "/")
 
 
 def test_tag_collection_filter_and_counts(service):
