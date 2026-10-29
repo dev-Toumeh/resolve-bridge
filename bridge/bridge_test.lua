@@ -128,13 +128,4 @@ assert(exports == 1 and currentTC == "01:00:01:00")
 mismatch = false; exportFail = true
 request("still", {frame=1830}, false)
 assert(currentTC == "01:00:01:00")
-local count = #comp.tools
-local result = request("node_still", {tool="ARE_Canvas",frame=1830}, true)
-assert(result:find('"width":2160',1,true) and result:find('"height":3840',1,true))
-assert(#comp.tools == count and comp.CurrentTime == 45)
-assert(request("node_still", {tool="Group3D",frame=1830}, false):find("3D output: not supported yet",1,true))
-assert(#comp.tools == count)
-renderFail = true
-assert(request("node_still", {tool="ARE_Canvas",frame=1830}, false):find("render blocked in Resolve",1,true))
-assert(#comp.tools == count and comp.CurrentTime == 45)
-print("Studio Lua checks passed: " .. #answers .. " requests; undo balanced; no temporary Saver")
+print("Studio Lua checks passed: " .. #answers .. " requests; undo balanced")

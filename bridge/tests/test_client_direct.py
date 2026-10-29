@@ -60,3 +60,24 @@ def test_snap_restores_page(tmp_path, monkeypatch, failure):
     else:
         assert client.snap("fusion")["preview"].endswith(".jpg")
     assert app.page == "edit"
+
+
+@pytest.mark.parametrize("start,visits", [("fusion", ["color", "fusion"]), ("deliver", ["color", "deliver"]), ("edit", [])])
+def test_still_uses_color_page_where_playhead_is_missing(tmp_path, monkeypatch, start, visits):
+    class App:
+        def __init__(self): self.page = start; self.opened = []
+        def GetCurrentPage(self): return self.page
+        def OpenPage(self, page): self.page = page; self.opened.append(page); return True
+    app = App(); fake = FakeStudio(); fake.GetResolve = lambda: app
+    seen = []
+    def execute(source):
+        seen.append(app.page)
+        n = int(re.search(r"id = (\d+)", source)[1])
+        fake.SetData("ClaudeBridge.Response", json.dumps({"id":n,"ok":True,"result":{"path":"x.png"}}))
+    fake.Execute = execute
+    monkeypatch.setattr(client, "studio", lambda: fake)
+    monkeypatch.setattr(client, "SNAPS", tmp_path)
+    monkeypatch.setattr(client.time, "sleep", lambda s: None)
+    assert client.call("still", {"frame": 3000}, 1, quiet=True)["ok"]
+    assert seen == [visits[0] if visits else start]
+    assert app.opened == visits and app.page == start

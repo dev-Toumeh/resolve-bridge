@@ -9,3 +9,4 @@ naseem-local/
 bridge/answers.txt
 .crash_seen
 frames/server.log
+.DS_Store

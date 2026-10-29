@@ -2,6 +2,8 @@
 import json
 import re
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'bridge'))
 import claude_bridge_client as client
 
 class FakeBridge:
@@ -32,6 +34,6 @@ class FakeBridge:
             if "samples=rows" in code:
                 return {"ok":True,"result":{"tool":"X","input":"Y","samples":[{"frame":1,"value":0},{"frame":2,"value":1}]}}
             if "inputs=ins,outputs=outs" in code: return {"ok":True,"result":{"inputs":[],"outputs":[]}}
-        if op in {"still", "node_still"}: return {"ok":True,"result":{"path":str(self.root/"fake.png")}}
+        if op == "still": return {"ok":True,"result":{"path":str(self.root/"fake.png")}}
         if op == "info": return {"ok": True, "result": {"product": "DaVinci Resolve Studio", "version": "21.1.2"}}
         return {"ok":True,"result":{"op":op,"args":args}}

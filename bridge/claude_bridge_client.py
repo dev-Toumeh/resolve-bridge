@@ -25,26 +25,24 @@ SNAPS = Path(__file__).resolve().parent / "snaps"
 EDIT_OPS = {"fusion_paste", "fusion_run", "set_keys"}
 BACKUP_EVERY = 30 * 60
 
-_studio = None
-
-
-def studio(fresh: bool = False):
-    """Studio's Fusion object; tests explicitly disable live connections."""
-    global _studio
+def studio(fresh: bool = True):
+    """A new Studio Fusion object per request, never cached: a connection held for hours
+    while nodes were deleted crashed Resolve on quit (RemoteApp::Cleanup, 2026-10-29).
+    Callers keep it in a local, so it is released when the request ends.
+    Tests explicitly disable live connections."""
     if os.environ.get("CLAUDE_BRIDGE_FAKE") == "1":
         return None
-    if _studio is not None and not fresh:
-        return _studio
     os.environ.setdefault("RESOLVE_SCRIPT_API", STUDIO_API)
     os.environ.setdefault("RESOLVE_SCRIPT_LIB", STUDIO_LIB)
-    sys.path.append(os.environ["RESOLVE_SCRIPT_API"] + "/Modules")
+    modules = os.environ["RESOLVE_SCRIPT_API"] + "/Modules"
+    if modules not in sys.path:
+        sys.path.append(modules)
     try:
         import DaVinciResolveScript
         app = DaVinciResolveScript.scriptapp("Resolve")
-        _studio = app and app.Fusion()
+        return app and app.Fusion()
     except Exception:
-        _studio = None
-    return _studio
+        return None
 
 
 def direct_call(fu, op: str, args: dict, timeout: float) -> dict:
@@ -67,9 +65,10 @@ def direct_call(fu, op: str, args: dict, timeout: float) -> dict:
 
 
 def bridge_state() -> dict:
-    if studio() is None:
+    fu = studio()
+    if fu is None:
         return {"running": False, "product": None, "version": None}
-    answer = direct_call(studio(), "info", {}, 20)
+    answer = direct_call(fu, "info", {}, 20)
     if not answer.get("ok"):
         raise SystemExit(answer.get("error", "Studio info failed"))
     result = answer["result"]
@@ -140,26 +139,40 @@ def running(state: dict) -> bool:
     return state["running"]
 
 
+# Pages where Resolve won't read or move the timeline playhead ("cannot read current playhead").
+NO_PLAYHEAD_PAGES = {"fusion", "deliver"}
+
+
+def open_page(app, name: str) -> None:
+    """Open a page and wait until it is really showing: OpenPage returns before the switch,
+    and a late switch undid a restore (2026-10-28)."""
+    if not app.OpenPage(name):
+        raise RuntimeError(f"Resolve refused page {name}")
+    end = time.time() + 3
+    while app.GetCurrentPage() != name and time.time() < end:
+        time.sleep(0.1)
+    time.sleep(0.4)
+
+
 def call(op: str, args: dict, timeout: float, quiet: bool = False) -> dict:
     if not quiet:
         backup(op)
     fu = studio()
     if fu is None:
         raise SystemExit("Resolve Studio is not running")
-    if op != "node_still":
+    if op != "still":
         return direct_call(fu, op, args, timeout)
-    # Rendering a Saver makes Resolve switch to the Fusion page a moment later: switch back.
+    # Native ExportCurrentFrameAsStill needs a page with a timeline playhead: from Fusion or
+    # Deliver, take it on the Color page (as before 2026-10-28) and come back.
     app = fu.GetResolve()
     page = app.GetCurrentPage()
+    if page not in NO_PLAYHEAD_PAGES:
+        return direct_call(fu, op, args, timeout)
+    open_page(app, "color")
     try:
         return direct_call(fu, op, args, timeout)
     finally:
-        end = time.time() + 3
-        while time.time() < end:
-            time.sleep(0.2)
-            if page and app.GetCurrentPage() not in (page, None):
-                app.OpenPage(page)
-                break
+        open_page(app, page)
 
 
 def snap(page: str = "") -> dict:
@@ -171,24 +184,15 @@ def snap(page: str = "") -> dict:
     previous = app.GetCurrentPage()
     SNAPS.mkdir(parents=True, exist_ok=True)
     path = SNAPS / f"snap-{time.time_ns()}.png"
-    def open_page(name: str) -> None:
-        # OpenPage returns before the switch happens; a late switch undid the restore (2026-10-28).
-        if not app.OpenPage(name):
-            raise RuntimeError(f"Resolve refused page {name}")
-        end = time.time() + 3
-        while app.GetCurrentPage() != name and time.time() < end:
-            time.sleep(0.1)
-        time.sleep(0.4)
-
     try:
         if page and page != previous:
-            open_page(page)
+            open_page(app, page)
         subprocess.run([str(BRIDGE_LUA.with_name("snap_window.sh")), str(path)],
                        capture_output=True, text=True, check=True)
         return keep_still(path)
     finally:
         if page and page != previous:
-            open_page(previous)
+            open_page(app, previous)
 
 
 def main(argv: list[str]) -> int:
@@ -210,7 +214,7 @@ def main(argv: list[str]) -> int:
     except SystemExit as stop:
         print(stop, file=sys.stderr)
         return 2
-    if argv[0] in {"still", "node_still"} and answer["ok"]:
+    if argv[0] == "still" and answer["ok"]:
         answer["result"].update(keep_still(Path(answer["result"]["path"])))
     print(json.dumps(answer.get("result") if answer["ok"] else {"error": answer["error"]}, indent=2, ensure_ascii=False))
     return 0 if answer["ok"] else 1

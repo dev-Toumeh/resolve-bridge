@@ -32,8 +32,7 @@ def test_each_registered_op_responds_offline(tmp_path,monkeypatch):
       "fusion_comps":{"item":"main"},
       "fusion_tools":{"item":"main"},"read_values":{"tool":"Camera3D1"},"sample":{"tool":"Camera3D1","input_id":"Translate.Z","start":1,"end":2},
       "links":{"tool":"Camera3D1"},"fusion_export":{"item":"main"},"fusion_run":{"run":"return function(ctx) return {} end","args":{"probe":"visible"}},
-      "fusion_paste":{"settings":"{}"},"set_keys":{"tool":"T","input":"Size","keys":{"1":{"value":1}}},"still":{"frame":0},
-      "node_still":{"tool":"ARE_Canvas","frame":1830}}
+      "fusion_paste":{"settings":"{}"},"set_keys":{"tool":"T","input":"Size","keys":{"1":{"value":1}}},"still":{"frame":0}}
     for name,args in examples.items():
         result=getattr(server,name)(**args)
         assert result is not None, name

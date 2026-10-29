@@ -402,7 +402,7 @@ local function timecode(frame, fps)
     math.floor(frame / fps) % 60, frame % fps)
 end
 
--- Export the timeline image on the current page; verify the seek before exporting.
+-- Export the timeline image; the client runs this on a page with a timeline playhead (Color, from Fusion/Deliver).
 function OPS.still(args)
   local p = project()
   local tl = p:GetCurrentTimeline() or error("no timeline open")
@@ -429,70 +429,6 @@ function OPS.still(args)
   end)
   local restored = tl:SetCurrentTimecode(was)
   if not restored or tl:GetCurrentTimecode() ~= was then error("Resolve refused to restore playhead to " .. was) end
-  if not ok then error(result) end
-  return result
-end
-
--- Render only a temporary Saver, then remove it even if rendering fails.
-function OPS.node_still(args)
-  args.item = args.item or "main"
-  local comp = compOf(args)
-  local tool = comp:FindTool(assert(args.tool, "args.tool required")) or error("no tool " .. tostring(args.tool))
-  local frame = assert(tonumber(args.frame), "args.frame required")
-  local output = tool:FindMainOutput(1) or error("tool has no main output")
-  local dtype = output:GetAttrs().OUTS_DataType
-  if dtype == "DataType3D" or dtype == "3D" then error("3D output: not supported yet") end
-  if dtype ~= "Image" then error("unsupported output type: " .. tostring(dtype)) end
-  -- A Saver reads trailing digits as the frame-number field (padding = digit count), so name
-  -- it "..._0000.png"; it writes "..._<frame>.png" (node_<id>.png came out as node_0000…1830.png).
-  local stem = string.format("%s/node_%s_", OUTPUT, tostring(CALL and CALL.id or os.time()))
-  local path = string.format("%s%04d.png", stem, frame)
-  local saver
-  local was = comp.CurrentTime
-  local active = comp.ActiveTool
-  comp:StartUndo("Claude: node still")
-  -- With a tool selected, AddTool inserts the new tool after it, and deleting it then relinks
-  -- the downstream input to the Saver's source (MediaOut1 ended up on ARE_Canvas, 2026-10-28).
-  -- So: nothing selected while adding, and never render (or delete) a Saver that feeds anything.
-  comp:SetActiveTool(nil)
-  local ok, result = pcall(function()
-    saver = comp:AddTool("Saver", -32768, -32768)
-    if not saver then error("could not create temporary Saver") end
-    local feeds = saver.Output:GetConnectedInputs()
-    if feeds and next(feeds) then error("temporary Saver was linked into the comp; aborted") end
-    saver:SetAttrs({ TOOLS_Name = "ClaudeBridge_TemporarySaver" })
-    saver:ConnectInput("Input", output)
-    saver:SetInput("Clip", stem .. "0000.png")
-    saver:SetInput("OutputFormat", "PNGFormat")
-    saver:SetInput("CreateSingle", 1)
-    local rendered = comp:Render({ Tool = saver, Start = frame, End = frame, Wait = true })
-    if not rendered then error("comp:Render returned " .. tostring(rendered)) end
-    local f = io.open(path, "rb")
-    if not f then error("comp:Render produced no PNG at " .. path) end
-    -- PNG IHDR stores width/height as big-endian uint32s at bytes 17..24.
-    local header = f:read(24); f:close()
-    if not header or #header < 24 or header:sub(1,8) ~= "\137PNG\r\n\26\n" then error("comp:Render produced an invalid PNG") end
-    local function uint(i)
-      local a,b,c,d = header:byte(i,i+3)
-      return ((a*256+b)*256+c)*256+d
-    end
-    return { path = path, width = uint(17), height = uint(21) }
-  end)
-  local cleaned, cleanupError = pcall(function()
-    if saver then
-      -- Put back any input the Saver was spliced into before deleting it.
-      local feeds = saver.Output:GetConnectedInputs() or {}
-      local source = active and active.Output
-      for _, input in pairs(feeds) do
-        if source then input:ConnectTo(source) else input:ConnectTo(nil) end
-      end
-      saver:Delete()
-    end
-    if was ~= nil then comp.CurrentTime = was end
-    if active then comp:SetActiveTool(active) end
-  end)
-  comp:EndUndo(true)
-  if not cleaned then error("temporary Saver cleanup failed: " .. tostring(cleanupError)) end
   if not ok then error(result) end
   return result
 end
