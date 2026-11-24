@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Camera moves for gulf_trains frames 0-1640, in the user's style
-(skills/my-fusion-skills/references/camera-moves.md).
+(skills/map-camera-moves/references/camera-moves.md).
 
 Camera3D1 with Use Target on: keys on Translate X/Y/Z, Target X/Y and Rotate Z
 (roll) at the story beats; Rotate X/Y 0. Each key is a pose: the target T on

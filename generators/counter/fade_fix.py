@@ -1,7 +1,7 @@
 """Move a counter's fades off the planes' Diffuse.Opacity onto the images' alpha.
 
 A plane at opacity < 1 still blocks what is drawn after it: the counter's shadow punched
-holes through the UAE flag, showing the raw satellite (2026-10-28; my-fusion-skills rule
+holes through the UAE flag, showing the raw satellite (2026-10-28; map-elements rule
 "Fade a 3D plane by its image's alpha"). For <prefix>_Plane and <prefix>_ShadowPlane this
 puts a BrightnessContrast (Alpha on, Gain driven by the plane's old opacity spline) between
 the image and the plane and drops the plane's opacity link (back to 1).
