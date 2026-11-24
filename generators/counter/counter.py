@@ -22,7 +22,7 @@ import argparse
 import math
 from pathlib import Path
 
-KIT = Path.home() / 'edit-projects/project2/shorts/gulf_trains_lines/kit'
+KIT = Path.home() / 'edit-projects/shorts/gulf_trains_lines/kit'
 W, H = 1200, 600            # counter canvas
 SIZE = 0.2                  # Text+ size of the numbers
 PITCH = 0.8 * SIZE * W / H  # line spacing in canvas heights (measured: 192 px of 600 at size 0.2)

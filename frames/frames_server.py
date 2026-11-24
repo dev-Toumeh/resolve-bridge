@@ -18,8 +18,8 @@ from urllib.parse import urlparse, parse_qs
 import uuid
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_DATA = Path.home() / "edit-projects/project2/shorts/gulf_trains_lines/kit/frames.json"
-DEFAULT_JOURNAL = Path.home() / "edit-projects/davinvi-resolve/naseem-local/journal.json"
+DEFAULT_DATA = Path.home() / "edit-projects/shorts/gulf_trains_lines/kit/frames.json"
+DEFAULT_JOURNAL = Path.home() / "edit-projects/map-generator/naseem-local/journal.json"
 LABELS_DIR = DEFAULT_DATA.parent / "labels"
 lock = threading.Lock()
 

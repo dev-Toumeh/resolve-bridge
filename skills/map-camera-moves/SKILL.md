@@ -64,7 +64,7 @@ camera roll, position orbited around their station; never a Transform3D pivot: i
    angle per key; swing it on whips.
 5. Close shots: put the target between the subject and its label so both are in frame.
 
-## 5. Build and check (gulf_trains tools, `~/Projects/resolve-bridge`)
+## 5. Build and check (gulf_trains tools, `~/edit-projects/resolve-bridge`)
 
 - Beats live in the video config (`kit/configs/<video>.json` → `camera.beats`:
   `[frame, [target x, y] | null, distance, tilt, roll]`, `null` = the user's own framing).
@@ -118,7 +118,7 @@ and pan reversals against the measured targets above.
 
 ## 9. Whole-video first pass that the user liked (syria-railway, 2026-11-23, "amazing")
 
-Script: `~/edit-projects/davinvi-resolve/naseem-local/syria-railway/camera/mkcam.py` (vertical 2160x3840, 60 fps, 6207 frames).
+Script: `~/edit-projects/map-generator/naseem-local/syria-railway/camera/mkcam.py` (vertical 2160x3840, 60 fps, 6207 frames).
 - Word times for every place name first (Whisper per clip), then one beat per name, arriving about 5-15 frames
   before the word; a pull-back or whip between sections. 70 beats, 40-175 frames apart at 60 fps.
 - Beat = [frame, target, distance, tilt, roll]. Position, target, distance and roll are one Hermite curve each:

@@ -9,10 +9,10 @@ import uuid
 
 import frames
 
-KIT = Path.home() / 'edit-projects/project2/shorts/gulf_trains_lines/kit'
+KIT = Path.home() / 'edit-projects/shorts/gulf_trains_lines/kit'
 CONFIG = Path(__file__).resolve().parents[1] / 'kit/configs/gulf_trains.json'
 SAUDI_GREEN = (0, .424, .208)  # Saudi lines after 1665, and the links inside Saudi Arabia
-MAP = Path.home() / 'edit-projects/davinvi-resolve/exports/saudi_arabia_qatar_united_arab_emirates_kuwait_bahrain_oman/images/satellite_detail.png'
+MAP = Path.home() / 'edit-projects/map-generator/exports/saudi_arabia_qatar_united_arab_emirates_kuwait_bahrain_oman/images/satellite_detail.png'
 
 
 def px_to_world(point):

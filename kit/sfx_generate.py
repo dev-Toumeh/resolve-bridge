@@ -15,7 +15,7 @@ import sfx_index
 
 
 def library():
-    return Path(os.getenv('FRAMES_SFX_LIB', str(Path.home() / 'edit-projects/general/sound effects'))).expanduser()
+    return Path(os.getenv('FRAMES_SFX_LIB', str(Path.home() / 'edit-projects/assets/sound effects'))).expanduser()
 
 
 def api_key():
@@ -50,7 +50,7 @@ def generate(prompt, seconds=None, influence=0.3, takes=1, loop=False, project='
     stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
     stem = slug(prompt) + '_' + stamp
     files, status = [], None
-    log = Path(os.getenv('FRAMES_SFX_LOG', str(Path.home() / 'edit-projects/davinvi-resolve/naseem-local/sfx_generations.jsonl'))).expanduser()
+    log = Path(os.getenv('FRAMES_SFX_LOG', str(Path.home() / 'edit-projects/map-generator/naseem-local/sfx_generations.jsonl'))).expanduser()
     try:
         for n in range(1, takes + 1):
             req = urllib.request.Request(os.getenv('ELEVENLABS_API_URL', 'https://api.elevenlabs.io/v1/sound-generation'),

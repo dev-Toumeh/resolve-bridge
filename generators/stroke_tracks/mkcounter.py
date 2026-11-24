@@ -15,7 +15,7 @@ through an external tool. Separate fonts prevent missing Arabic or digit glyphs.
 import argparse
 from pathlib import Path
 
-KIT = Path.home() / 'edit-projects/project2/shorts/gulf_trains_lines/kit'
+KIT = Path.home() / 'edit-projects/shorts/gulf_trains_lines/kit'
 
 
 def number_expression(value, start, end):

@@ -26,7 +26,7 @@ merge it over the map render in 2D. Output 2 is the flat image.
 import argparse
 from pathlib import Path
 
-KIT = Path.home() / 'edit-projects/project2/shorts/gulf_trains_lines/kit'
+KIT = Path.home() / 'edit-projects/shorts/gulf_trains_lines/kit'
 
 # Canvas: small on purpose (a 3D texture; every Text+ renders at this size).
 CANVAS = (1200, 600)

@@ -43,7 +43,7 @@ box is focused, during a drag, or when server data is unchanged.
 
 ## Journal
 Read finished work before building: open `http://127.0.0.1:1745/journal` (also linked from Frames).
-Storage is separate: `~/edit-projects/davinvi-resolve/naseem-local/journal.json`; server override: `--journal PATH` or `FRAMES_JOURNAL`.
+Storage is separate: `~/edit-projects/map-generator/naseem-local/journal.json`; server override: `--journal PATH` or `FRAMES_JOURNAL`.
 `GET /api/journal?q=TEXT` searches task/more/link; `&format=text` returns newest-first lines.
 `POST /api/journal` adds `{who,project,task,link,more?}` (optional id/date); `{id,delete:true}` deletes.
 CLI: `python3 frames/journal.py add --who claude --project workspace --task "Finished job" --link "path" [--more "notes"]`.
@@ -68,4 +68,4 @@ Set `ELEVENLABS_API_KEY` or put it in `~/.config/elevenlabs/.env`. Keys stay on 
 Outputs go under `generated/<project>/` and are reindexed by the HTTP and MCP tools.
 `FRAMES_SFX_LIB` overrides the library; `FRAMES_SFX_LOG` overrides the generation JSONL log;
 `ELEVENLABS_API_URL` overrides the HTTP endpoint for offline tests. The default log is
-`~/edit-projects/davinvi-resolve/naseem-local/sfx_generations.jsonl`.
+`~/edit-projects/map-generator/naseem-local/sfx_generations.jsonl`.

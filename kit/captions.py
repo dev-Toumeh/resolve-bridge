@@ -20,7 +20,7 @@ CONFIG = {
     "pause_seconds": 0.4,
     "min_frames": 24,
     "tail_frames": 12,
-    "output": Path.home() / "edit-projects/project2/shorts/gulf_trains_lines/captions/gulf_trains_ar.srt",
+    "output": Path.home() / "edit-projects/shorts/gulf_trains_lines/captions/gulf_trains_ar.srt",
 }
 
 

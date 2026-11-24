@@ -66,15 +66,15 @@ bridge operations.
 Claude Code:
 
 ```sh
-claude mcp add resolve-bridge --scope user -- ~/Projects/resolve-bridge/.venv/bin/python ~/Projects/resolve-bridge/mcp/server.py
+claude mcp add resolve-bridge --scope user -- ~/edit-projects/resolve-bridge/.venv/bin/python ~/edit-projects/resolve-bridge/mcp/server.py
 ```
 
 Codex, add to `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.resolve-bridge]
-command = "/Users/naseemtoumeh/Projects/resolve-bridge/.venv/bin/python"
-args = ["/Users/naseemtoumeh/Projects/resolve-bridge/mcp/server.py"]
+command = "/Users/naseemtoumeh/edit-projects/resolve-bridge/.venv/bin/python"
+args = ["/Users/naseemtoumeh/edit-projects/resolve-bridge/mcp/server.py"]
 ```
 
 Sound tools (no Resolve connection required):

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from city_label import build_city_label, camera_factor
 from uae_native import block_span, clone_city, tool_block, value
 
-TEMPLATE = Path('/Users/naseemtoumeh/edit-projects/project2/shorts/gulf_trains_lines/kit/uae_codex_20261026/live_sau_template.comp')
+TEMPLATE = Path('/Users/naseemtoumeh/edit-projects/shorts/gulf_trains_lines/kit/uae_codex_20261026/live_sau_template.comp')
 NAME = 'QAT_City_Doha'
 
 

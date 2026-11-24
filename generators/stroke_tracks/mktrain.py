@@ -37,7 +37,7 @@ def video_data():
     # kit/build.py loads these templates and replaces HERE with its temp output.
     return CONFIG_DATA if HERE == SOURCE_DIR else HERE
 TRACKS = Path(_CFG['data_dir']).expanduser() / 'tracks'
-MODELS = Path.home() / 'edit-projects/general/3d-objects/kenney_train-kit/Models/FBX format'
+MODELS = Path.home() / 'edit-projects/assets/3d-objects/kenney_train-kit/Models/FBX format'
 COLORMAP = 'f3c7b0df-b672-46b4-9911-aca0863deb5e'  # colormap.png in the media pool
 SCALE = 6e-05          # as the old train: a car ~67 screen px long, ~34 px wide
 Z = 0.0025             # above the station dots (0.00207), below the labels (0.01)

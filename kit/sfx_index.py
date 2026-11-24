@@ -9,7 +9,7 @@ Writes sfx_index.json and sfx_index.csv inside the library folder. Needs ffprobe
 import csv, json, os, re, subprocess, sys
 from pathlib import Path
 
-LIB = Path(os.getenv('FRAMES_SFX_LIB', str(Path.home() / 'edit-projects/general/sound effects'))).expanduser()
+LIB = Path(os.getenv('FRAMES_SFX_LIB', str(Path.home() / 'edit-projects/assets/sound effects'))).expanduser()
 INDEX = LIB / 'sfx_index.json'
 AUDIO = {'.wav', '.mp3', '.aif', '.aiff', '.m4a', '.flac', '.ogg'}
 

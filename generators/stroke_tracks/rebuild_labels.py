@@ -18,7 +18,7 @@ sys.path[:0] = [str(REPO / 'kit'), str(REPO / 'bridge')]
 from city_label import build_city_label
 import claude_bridge_client as bridge
 
-KIT = Path.home() / 'edit-projects/project2/shorts/gulf_trains_lines/kit'
+KIT = Path.home() / 'edit-projects/shorts/gulf_trains_lines/kit'
 TEMPLATE = KIT / 'uae_codex_20261026/live_sau_template.comp'
 TEMPLATE_PLANE_SCALE = 0.22537751  # SAU_City_Riyadh_Plane Scale.X in the template
 
