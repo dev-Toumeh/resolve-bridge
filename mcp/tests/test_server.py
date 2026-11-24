@@ -108,3 +108,30 @@ def test_edits_are_backed_up_before_call(tmp_path,monkeypatch):
         args={"settings":{"TargetDir":"/tmp"},"confirm":True,"frame":1,"job":"j","paths":[],"run":"@lua:"+str(lua),"tool":"T","input":"Size","keys":{}}
         server._call(op,args)
     assert {args["op"] for name,args,_ in fake.calls if name=="backup"} == server.bridge.EDIT_OPS
+
+
+def test_subtitles_srt_waits_for_source_words(tmp_path, monkeypatch):
+    calls = []
+    transcript = {"segments": [{"words": [{
+        "start": "00:00:00:00", "end": "00:00:00:12", "text": "مرحبا"
+    }]}]}
+
+    def fake_call(op, args):
+        assert op == "subtitle_transcriptions"
+        calls.append(args.copy())
+        ready = len(calls) > 1
+        return {"project": "p", "timeline": "t", "frameRate": 24,
+                "timelineStart": 86400, "missing": 0 if ready else 1,
+                "startedMediaId": None if ready else "media-1",
+                "items": [{"mediaId": "media-1", "name": "voice.mp3",
+                           "start": 86400, "end": 86448, "leftOffset": 0,
+                           "transcription": transcript if ready else {}}]}
+
+    monkeypatch.setattr(server, "_call", fake_call)
+    output = tmp_path / "captions.srt"
+    result = server.subtitles_srt(str(output), "p", "t")
+    assert result["count"] == 1
+    assert "مرحبا" in output.read_text(encoding="utf-8")
+    assert len(calls) == 3
+    assert calls[0]["startMissing"] is True
+    assert "startMissing" not in calls[1]

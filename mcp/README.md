@@ -35,6 +35,32 @@ capped near 20,000 characters. A process lock serializes direct requests and scr
 Fusion edits retain the client's 30-minute database backup policy.
 `CLAUDE_BRIDGE_PROJECTS` can override Studio's project-library directory.
 
+## Arabic subtitles
+
+- `subtitle_transcriptions` reads the audio track's per-source word timings. With
+  `startMissing=true`, it starts **one** missing transcription; poll that source
+  until words appear before starting another or changing timelines.
+- `subtitles_srt(output, expected_project, expected_timeline, ...)` does this
+  polling, maps source words through timeline edits, and writes a timed SRT.
+  `fixes` supplies spelling corrections. An existing differing SRT is preserved
+  unless `overwrite=true`, which saves a dated backup first.
+- `subtitle_add_track(expectedProject, expectedTimeline, name)` adds and saves
+  one empty native subtitle track, or returns the existing track. It does not
+  import caption clips. Resolve's public media import and timeline append APIs
+  do not accept SRT as native subtitle clips; do not report an empty track as a
+  completed subtitle import.
+- `subtitles_textplus_from_srt(path, expected_project, expected_timeline, item)`
+  creates or updates one Text+ caption overlay in the named full-length video
+  clip's Fusion comp. Edit the SRT, then call it again to update all caption text
+  and timing. The video source stays connected through `Arabic_Captions_Merge` to
+  `MediaOut1`; the text node is `Arabic_Captions_Text`. This is a Fusion overlay,
+  not native subtitle clips.
+
+Never remove or switch a timeline while a Resolve transcription or auto-caption
+job is pending. An immediate `Inactive` status after job acceptance is not a
+completion signal. `async_jobs.wait_for_job` enforces this for future async
+bridge operations.
+
 ## Register after review
 
 Claude Code:

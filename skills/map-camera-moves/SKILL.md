@@ -115,3 +115,22 @@ Check the planned camera with
 Add `--video rendered.mp4` to compare sampled optical flow from the render.
 The report checks distance, key spacing, motion, roll speed, camera height,
 and pan reversals against the measured targets above.
+
+## 9. Whole-video first pass that the user liked (syria-railway, 2026-11-23, "amazing")
+
+Script: `~/edit-projects/davinvi-resolve/naseem-local/syria-railway/camera/mkcam.py` (vertical 2160x3840, 60 fps, 6207 frames).
+- Word times for every place name first (Whisper per clip), then one beat per name, arriving about 5-15 frames
+  before the word; a pull-back or whip between sections. 70 beats, 40-175 frames apart at 60 fps.
+- Beat = [frame, target, distance, tilt, roll]. Position, target, distance and roll are one Hermite curve each:
+  slopes flow through the keys, limited to 2x the smaller neighbouring slope and 0 at turning points, so
+  there is no overshoot. Follow shots take their target from the train's own position at that frame.
+- Check offline before keying: project every city at its pop frame (dot AND label inside the frame), screen
+  speed median/p90/max with the worst frames, share of still frames. Speed targets in section 2 are per 24 fps
+  frame: divide by 2.5 at 60 fps. The first pass was too fast; pulling back (x1.45 close, x1.15 medium) fixed most
+  of it and kept the map sharper. Final: median 4.5 px/frame, 3.5% still.
+- Check the camera's static Rotate X/Y are 0 (a viewer drag had left Y at 6.3: every shot swung sideways), and
+  refuse to overwrite user keys without looking at them first.
+- `c:BezierSpline({})` on an unkeyed input leaves a stray key at the playhead; run SetKeyFrames(k, true) a second time
+  and compare the live curve with the plan.
+- The user then asked for closer zooms (2026-11-23): train shots at distance 1.5-2.0 with a beat every 35-50 frames aimed at the
+  train (it stays centred); fast-named cities stay wider. Distances here: visible width = 0.191 x distance (map 1.333 wide).

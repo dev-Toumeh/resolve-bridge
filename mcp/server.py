@@ -7,8 +7,11 @@ import sys
 import tempfile
 import importlib.util
 from pathlib import Path
+import shutil
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "bridge"))
 import claude_bridge_client as bridge
 import bridgecli
@@ -16,6 +19,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import Tool as MCPTool
 import safety
 from safety import bridge_lock, timeout_for
+from async_jobs import wait_for_job
+from subtitle_file import read_srt
 
 def _compact_schema(value):
     """Remove display-only JSON Schema fields repeated for every argument."""
@@ -112,6 +117,9 @@ SPECS = {
 "fusion_run": {"run":str,"args":dict,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
 "fusion_paste": {"settings":str,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
 "set_keys": {"tool":str,"input":str,"keys":dict,"absolute":bool,"item":str,"comp":str,"label":str},
+"subtitle_transcriptions": {"track":int,"timeline":str,"expectedProject":str,"expectedTimeline":str,"startMissing":bool},
+"subtitle_add_track": {"expectedProject":str,"expectedTimeline":str,"name":str},
+"subtitle_textplus_apply": {"expectedProject":str,"expectedTimeline":str,"item":str,"captions":list},
 "still": {"frame":int,"item":str,"name":str},
 }
 # What each tool does and its traps: the text Claude and Codex read when choosing a tool.
@@ -130,10 +138,13 @@ DOCS = {
 "fusion_run": "Run Lua in one undo step. Never GetInput image/3D inputs.",
 "fusion_paste": "Paste settings in one undo step; reconnect external links separately.",
 "set_keys": "Set keys with absolute LH/RH handles; return jump check.",
+"subtitle_transcriptions": "Read per-source Studio transcriptions on an audio track; startMissing starts one source. Poll until its words are ready before changing timelines.",
+"subtitle_add_track": "Add and save a native subtitle track on the named current project/timeline; existing tracks are reused without changing clips.",
+"subtitle_textplus_apply": "Attach or update one editable Text+ caption overlay on a full-length video clip from exact frame-timed caption rows; preserves the existing MediaOut source.",
 "still": "Export one timeline frame on any page; restore playhead; return JPEG preview.",
 }
 
-REQUIRED = {"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"}}
+REQUIRED = {"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"},"subtitle_add_track":{"expectedProject","expectedTimeline"},"subtitle_textplus_apply":{"expectedProject","expectedTimeline","item","captions"}}
 
 def _run_lua(code, item="main"):
     """Lua function text sent as code (via a temp .lua file and "@lua:"), the way
@@ -197,6 +208,80 @@ def register(name, fields):
     globals()[name] = impl
 
 for tool_name, fields in SPECS.items(): register(tool_name,fields)
+
+@mcp.tool()
+def subtitles_srt(output: str, expected_project: str, expected_timeline: str,
+                  track: int = 1, fixes: dict[str, str] | None = None,
+                  overwrite: bool = False, timeout_seconds: int = 1800) -> dict:
+    """Generate an editable SRT from Studio's per-source word timings; wait for each missing transcription."""
+    from kit import captions
+    if track < 1 or timeout_seconds < 1:
+        raise ValueError("track and timeout_seconds must be positive")
+    target = Path(output).expanduser().resolve()
+    args = {"track": track, "timeline": expected_timeline,
+            "expectedProject": expected_project, "expectedTimeline": expected_timeline}
+    state = _call("subtitle_transcriptions", dict(args, startMissing=True))
+    if not state["items"]:
+        raise ValueError(f"audio track {track} has no clips")
+    while state["missing"]:
+        media_id = state.get("startedMediaId")
+        if not media_id:
+            raise RuntimeError("a missing source transcription was not started")
+
+        def read_status():
+            nonlocal state
+            state = _call("subtitle_transcriptions", args)
+            for item in state["items"]:
+                if item["mediaId"] == media_id and (item.get("transcription") or {}).get("segments"):
+                    return {"JobStatus": "Complete"}
+            native = state.get("status") or {}
+            if native.get("JobStatus") in {"Failed", "Cancelled"}:
+                return native
+            return {"JobStatus": "Analyzing", "native": native}
+
+        result = wait_for_job(read_status, timeout=timeout_seconds)
+        if result["JobStatus"] != "Complete":
+            raise RuntimeError(f"Resolve transcription did not complete: {result}")
+        state = _call("subtitle_transcriptions", dict(args, startMissing=True))
+
+    fps = float(state["frameRate"])
+    if fps != 24:
+        raise ValueError(f"caption timing currently requires 24 fps, got {fps}")
+    words = []
+    corrections = captions.CONFIG["fixes"] | (fixes or {})
+    for item in state["items"]:
+        words.extend(captions.timeline_words(item["transcription"], item["start"],
+                    item["leftOffset"], item["end"], state["timelineStart"], 24, corrections))
+    generated = captions.build_captions(words, 24)
+    if not generated:
+        raise ValueError("no timed words in the selected audio track")
+    content = captions.srt_text(generated, 24)
+    if target.exists():
+        if target.read_text(encoding="utf-8") == content:
+            return {"path": str(target), "count": len(generated), "changed": False}
+        if not overwrite:
+            raise FileExistsError(f"{target} differs; use overwrite=True to back up and replace it")
+        backup = target.with_name(target.name + "." + time.strftime("%Y%m%d-%H%M%S") + ".bak")
+        shutil.copy2(target, backup)
+    else:
+        backup = None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    return {"path": str(target), "count": len(generated), "changed": True,
+            "backup": str(backup) if backup else None}
+
+
+@mcp.tool()
+def subtitles_textplus_from_srt(path: str, expected_project: str,
+                                expected_timeline: str, item: str) -> dict:
+    """Create or update the video clip's editable Text+ overlay from an SRT file."""
+    rows = read_srt(path)
+    return _call("subtitle_textplus_apply", {
+        "expectedProject": expected_project,
+        "expectedTimeline": expected_timeline,
+        "item": item,
+        "captions": rows,
+    })
 
 @mcp.tool()
 def bridge_status() -> dict:

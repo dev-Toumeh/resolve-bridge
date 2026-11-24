@@ -76,6 +76,7 @@ end
 local TRACK_TYPES = { "video", "audio", "subtitle" }
 
 local OPS = {}
+local timelineItem
 
 -- Is anyone there?
 function OPS.ping()
@@ -201,10 +202,135 @@ function OPS.settings(args)
   return p:GetSetting()
 end
 
+-- Per-source transcription for an audio track. Starting transcription is
+-- asynchronous; callers must poll this operation until missing == 0 before
+-- changing timelines or cleaning up temporary media.
+function OPS.subtitle_transcriptions(args)
+  local p = project()
+  local tl = timeline(args)
+  if args.expectedProject and p:GetName() ~= args.expectedProject then error("project changed") end
+  if args.expectedTimeline and tl:GetName() ~= args.expectedTimeline then error("timeline changed") end
+  local track = args.track or 1
+  local items, missing, startedMediaId, seen = {}, 0, nil, {}
+  for _, item in ipairs(tl:GetItemListInTrack("audio", track) or {}) do
+    local media = item:GetMediaPoolItem()
+    if not media then error("audio item has no source media: " .. tostring(item:GetName())) end
+    local id = media:GetMediaId()
+    local tr = media:GetTranscription() or {}
+    local segments = tr.segments or {}
+    if #segments == 0 and not seen[id] then
+      missing = missing + 1
+      if args.startMissing and not startedMediaId then
+        if not media:TranscribeAudio() then error("TranscribeAudio failed: " .. tostring(item:GetName())) end
+        startedMediaId = id
+      end
+    end
+    seen[id] = true
+    items[#items + 1] = {
+      name = item:GetName(), mediaId = id, start = item:GetStart(),
+      ["end"] = item:GetEnd(), leftOffset = item:GetLeftOffset(),
+      transcription = tr,
+    }
+  end
+  return {
+    project = p:GetName(), timeline = tl:GetName(), frameRate = tl:GetSetting("timelineFrameRate"),
+    timelineStart = tl:GetStartFrame(), items = items, missing = missing,
+    startedMediaId = startedMediaId, status = safe(p.GetTranscribeAudioStatus, p),
+  }
+end
+
+-- Add a native subtitle track without touching clips or switching timelines.
+-- A track alone is not an SRT import; caption insertion is handled separately.
+function OPS.subtitle_add_track(args)
+  local p = project()
+  local tl = timeline(args)
+  if p:GetName() ~= args.expectedProject then error("project changed") end
+  if tl:GetName() ~= args.expectedTimeline then error("timeline changed") end
+  local before = tl:GetTrackCount("subtitle") or 0
+  if before > 0 then
+    if not app:GetProjectManager():SaveProject() then error("project save failed") end
+    return { project = p:GetName(), timeline = tl:GetName(), track = before, added = false }
+  end
+  if not tl:AddTrack("subtitle") then error("Resolve refused subtitle track") end
+  local after = tl:GetTrackCount("subtitle") or 0
+  if after ~= before + 1 then error("subtitle track count did not increase") end
+  if args.name and not tl:SetTrackName("subtitle", after, args.name) then
+    error("subtitle track was added but could not be named")
+  end
+  if not app:GetProjectManager():SaveProject() then error("subtitle track was added but project save failed") end
+  return { project = p:GetName(), timeline = tl:GetName(), track = after, added = true }
+end
+
+-- Exact, editable Text+ captions on a full-length video clip. The source
+-- remains connected to MediaOut through one Merge; updating only replaces the
+-- Text+ expression. No timeline switching or background analysis is started.
+function OPS.subtitle_textplus_apply(args)
+  local p = project()
+  local tl = timeline(args)
+  if p:GetName() ~= args.expectedProject then error("project changed") end
+  if tl:GetName() ~= args.expectedTimeline then error("timeline changed") end
+  local item = timelineItem({ timeline = args.timeline, type = "video", track = 1, item = args.item })
+  if item:GetStart() ~= tl:GetStartFrame() then error("video clip does not start with timeline") end
+  local duration = item:GetEnd() - item:GetStart()
+  local rows = args.captions or {}
+  if #rows == 0 or #rows > 200 then error("expected 1 to 200 captions") end
+  local expression = { ": local t = time;" }
+  local previous = 0
+  for i, row in ipairs(rows) do
+    local start = row.start
+    local finish = math.min(row["end"] or -1, duration)
+    if type(start) ~= "number" or start < previous or start >= finish or type(row.text) ~= "string" or #row.text > 400 then
+      error("invalid caption " .. i)
+    end
+    expression[#expression + 1] = string.format(" if t >= %d and t < %d then return Text(%q) end;", start, finish, row.text)
+    previous = finish
+  end
+  expression[#expression + 1] = " return Text(\"\")"
+  local code = table.concat(expression)
+  local count = item:GetFusionCompCount()
+  if count > 1 then error("video clip has multiple Fusion comps; choose one explicitly") end
+  local comp = count == 0 and item:AddFusionComp() or item:GetFusionCompByIndex(1)
+  if not comp then error("Resolve did not provide a Fusion composition") end
+  comp:StartUndo("Arabic Text+ captions")
+  comp:Lock()
+  local ok, result = pcall(function()
+    local text = comp:FindTool("Arabic_Captions_Text")
+    local merge = comp:FindTool("Arabic_Captions_Merge")
+    if not text then
+      local out = comp:FindTool("MediaOut1")
+      if not out then error("MediaOut1 not found") end
+      local old = out.Input and out.Input:GetConnectedOutput()
+      local source = old and old:GetTool() or comp:FindTool("MediaIn1")
+      if not source then error("video source not found") end
+      text = comp:AddTool("TextPlus", 1, 2)
+      merge = comp:AddTool("Merge", 3, 1)
+      text:SetAttrs({ TOOLS_Name = "Arabic_Captions_Text" })
+      merge:SetAttrs({ TOOLS_Name = "Arabic_Captions_Merge" })
+      text:SetInput("Font", "Damascus")
+      text:SetInput("Style", "Bold")
+      text:SetInput("Size", 0.065)
+      text:SetInput("Center", { 0.5, 0.1 })
+      merge:ConnectInput("Background", source)
+      merge:ConnectInput("Foreground", text)
+      out:ConnectInput("Input", merge)
+    end
+    if not merge then error("caption Merge is missing") end
+    text.StyledText:SetExpression(code)
+    return { comp = (item:GetFusionCompNameList() or {})[1], tool = text:GetAttrs().TOOLS_Name,
+             count = #rows, first = rows[1].text, last = rows[#rows].text,
+             duration = duration }
+  end)
+  comp:Unlock()
+  comp:EndUndo(true)
+  if not ok then error(result) end
+  if not app:GetProjectManager():SaveProject() then error("caption overlay changed but save failed") end
+  return result
+end
+
 -- Fusion compositions. One is picked by args.item, a timeline item (name, or
 -- index on args.type/args.track, default video 1) and args.comp (name or
 -- index, default 1); without args.item, the one open on the Fusion page.
-local function timelineItem(args)
+timelineItem = function(args)
   local tl = timeline(args)
   local kind = args.type or "video"
   if type(args.item) == "number" then

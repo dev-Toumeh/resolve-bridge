@@ -22,7 +22,7 @@ PROJECTS = Path(os.environ.get("CLAUDE_BRIDGE_PROJECTS", STUDIO_SUPPORT / "Resol
 BRIDGE_LUA = Path(__file__).resolve().parent / "claude_bridge.lua"
 BACKUPS = Path(__file__).resolve().parent / "backups"
 SNAPS = Path(__file__).resolve().parent / "snaps"
-EDIT_OPS = {"fusion_paste", "fusion_run", "set_keys"}
+EDIT_OPS = {"fusion_paste", "fusion_run", "set_keys", "subtitle_transcriptions", "subtitle_add_track", "subtitle_textplus_apply"}
 BACKUP_EVERY = 30 * 60
 
 def studio(fresh: bool = True):

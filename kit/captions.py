@@ -57,13 +57,13 @@ def fix_text(text, fixes=None):
     return " ".join(text.split())
 
 
-def timeline_words(transcription, item_start, left_offset, item_end, timeline_start, fps=24):
+def timeline_words(transcription, item_start, left_offset, item_end, timeline_start, fps=24, fixes=None):
     """Retain words whose starts fall inside this edited source range."""
     shift = round(item_start - left_offset)
     result = []
     for segment in transcription.get("segments", []):
         for word in segment.get("words", []):
-            text = fix_text(word["text"])
+            text = fix_text(word["text"], fixes)
             if not text or text == "(... )" or text == "(...)":
                 continue
             start = shift + source_frames(word["start"], fps)
