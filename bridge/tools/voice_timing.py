@@ -53,7 +53,15 @@ def words_from_json(data):
     return [w for w in out if w["word"]]
 
 
-def map_words(words, clips):
+def matching_clips(clips, audio):
+    """Require source-path identity; a basename alone can select unrelated takes."""
+    source = Path(audio).expanduser().resolve()
+    return [clip for clip in clips if clip.get("file") and
+            Path(clip["file"]).expanduser().resolve() == source]
+
+
+def map_words(words, clips, audio):
+    clips = matching_clips(clips, audio)
     mapped = []
     for word in words:
         for clip in clips:
@@ -84,13 +92,21 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("audio", type=Path)
     p.add_argument("clips", type=Path, help="JSON list of timeline clip objects")
-    p.add_argument("--json", type=Path, default=Path("voice_timing.json"))
-    p.add_argument("--csv", type=Path, default=Path("voice_timing.csv"))
+    p.add_argument("--out", type=Path, help="Output folder (default: audio file folder)")
+    p.add_argument("--json", type=Path)
+    p.add_argument("--csv", type=Path)
     p.add_argument("--model", type=Path, default=MODEL)
     p.add_argument("--whisper", default="whisper-cli")
     a = p.parse_args()
+    out = (a.out or a.audio.expanduser().resolve().parent).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+    a.json = a.json or out / "voice_timing.json"
+    a.csv = a.csv or out / "voice_timing.csv"
     clips = json.loads(a.clips.read_text(encoding="utf-8"))
-    result = map_words(transcribe(a.audio, a.model, a.whisper), clips)
+    clips = matching_clips(clips, a.audio)
+    if not clips:
+        p.error("no clips have a source file matching the audio path (clips JSON needs the file field)")
+    result = map_words(transcribe(a.audio, a.model, a.whisper), clips, a.audio)
     a.json.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     with a.csv.open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=["word", "start_frame", "end_frame"]); w.writeheader(); w.writerows(result)

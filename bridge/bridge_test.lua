@@ -120,12 +120,30 @@ request("read_values", {tool="Map_Wide"}, true)
 request("fusion_run", {run=function() error("boom") end}, false)
 request("fusion_tools", {item="missing"}, false)
 request("delete_everything", {}, false)
-request("still", {frame=1830}, true)
+request("still", {frame=1830, _legacy=true}, true)
 assert(currentTC == "01:00:01:00" and exports == 1 and page == "edit")
 mismatch = true
-assert(request("still", {frame=1830}, false):find("seek mismatch",1,true))
+assert(request("still", {frame=1830, _legacy=true}, false):find("seek mismatch",1,true))
 assert(exports == 1 and currentTC == "01:00:01:00")
 mismatch = false; exportFail = true
-request("still", {frame=1830}, false)
+request("still", {frame=1830, _legacy=true}, false)
 assert(currentTC == "01:00:01:00")
 print("Studio Lua checks passed: " .. #answers .. " requests; undo balanced")
+-- Native frame exports select the item or timeline, preserve comp-frame trim semantics,
+-- pass crop/size options through, and never seek or export via the legacy API.
+local nativeOffset, nativeOptions
+local function exportFrame(self, offset, options)
+  nativeOffset, nativeOptions = offset, options
+  return { success=true, width=800, height=450 }
+end
+local beforeNativeExports = exports
+tl.ExportFrame = exportFrame
+request("still", {frame=120, max_dimension=800, roi={0.1,0.2,0.3,0.4}}, true)
+assert(nativeOffset == 120 and nativeOptions.maxDimension == 800)
+assert(nativeOptions.roiX == 0.1 and nativeOptions.roiHeight == 0.4)
+assert(currentTC == "01:00:01:00" and exports == beforeNativeExports)
+item.ExportFrame = exportFrame
+item.GetLeftOffset = function() return 10 end
+request("still", {item="main",frame=120}, true)
+assert(nativeOffset == 110)
+assert(currentTC == "01:00:01:00" and exports == beforeNativeExports)

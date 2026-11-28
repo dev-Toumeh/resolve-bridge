@@ -32,7 +32,7 @@ def test_each_registered_op_responds_offline(tmp_path,monkeypatch):
       "fusion_comps":{"item":"main"},
       "fusion_tools":{"item":"main"},"read_values":{"tool":"Camera3D1"},"sample":{"tool":"Camera3D1","input_id":"Translate.Z","start":1,"end":2},
       "links":{"tool":"Camera3D1"},"fusion_export":{"item":"main"},"fusion_run":{"run":"return function(ctx) return {} end","args":{"probe":"visible"}},
-      "fusion_paste":{"settings":"{}"},"set_keys":{"tool":"T","input":"Size","keys":{"1":{"value":1}}},"still":{"frame":0}}
+      "fusion_delete":{"item":"main","names":["T"]},"set_keys":{"tool":"T","input":"Size","keys":{"1":{"value":1}}},"still":{"frame":0}}
     for name,args in examples.items():
         result=getattr(server,name)(**args)
         assert result is not None, name
@@ -135,3 +135,42 @@ def test_subtitles_srt_waits_for_source_words(tmp_path, monkeypatch):
     assert len(calls) == 3
     assert calls[0]["startMissing"] is True
     assert "startMissing" not in calls[1]
+
+
+def test_node_change_tools():
+    names = {tool.name for tool in server.mcp._tool_manager.list_tools()}
+    assert "fusion_paste" not in names
+    assert {"fusion_place_paste", "fusion_delete", "fusion_run"} <= names
+    assert server.REQUIRED["fusion_delete"] == {"item", "names"}
+    assert "bridge" in server.SPECS["fusion_delete"]
+    for name in ("fusion_run", "fusion_delete", "fusion_place_paste"):
+        assert "fusion_" in server.DOCS[name]
+
+
+def test_pack_section_schema_and_dispatch(monkeypatch):
+    seen=[]
+    monkeypatch.setattr(server,'_call',lambda op,args: seen.append((op,args)) or {'status':'packed'})
+    assert server.pack_section(timeline='Timeline 1 - pack test',start=93183,end=93322,name='Yuan')['status']=='packed'
+    assert seen==[('pack_section',{'timeline':'Timeline 1 - pack test','start':93183,'end':93322,'name':'Yuan'})]
+    assert server.REQUIRED['pack_section']=={'timeline','start','end','name'}
+    assert server.SPECS['pack_section']['handles'] is int
+
+
+@pytest.mark.parametrize('sheet', ['bare-sheet', 'bare-sheet.jpg'])
+def test_stills_timeline_frames_and_bare_name(tmp_path, monkeypatch, sheet):
+    setup_fake(tmp_path, monkeypatch)
+    seen = []
+    monkeypatch.setattr(server, '_call', lambda op, args: seen.append((op, args)) or {'path': str(tmp_path/'f.png')})
+    result = server.stills([10,20], sheet=sheet)
+    assert Path(result['sheet']) == tmp_path/'snaps/bare-sheet.jpg'
+    assert seen == [('still', {'frame':10}), ('still', {'frame':20})]
+    server.stills([5], item='Compound/Inner', sheet=sheet)
+    assert seen[-1] == ('still', {'frame':5, 'item':'Compound/Inner'})
+
+
+def test_new_tools_and_pack_description(monkeypatch):
+    monkeypatch.setattr(server, '_call', lambda op, args: (op,args))
+    assert server.timeline_use(name='Test') == ('timeline_use', {'name':'Test'})
+    assert server.keys(item='Inner', prefix='S1_') == ('keys', {'item':'Inner','prefix':'S1_'})
+    assert 'end - test' in server.DOCS['pack_section']
+    assert '- pack test' not in server.DOCS['pack_section']

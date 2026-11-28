@@ -108,26 +108,41 @@ def _call(op, args):
 
 # Tool argument schemas mirror Lua op arguments. Each parameter is optional unless required.
 SPECS = {
+"timeline_use": {"name":str}, "keys": {"item":str,"prefix":str},
 "ping": {}, "info": {}, "projects": {}, "timelines": {}, "tracks": {"timeline":str},
-"clips": {"timeline":str,"type":str,"track":int}, "media": {"depth":int}, "settings": {"name":str},
+"clips": {"timeline":str,"type":str,"track":int,"start":int,"end":int,"brief":bool}, "media": {"depth":int}, "settings": {"name":str},
 "fusion_comps": {"item":str,"type":str,"track":int,"timeline":str}, "fusion_tools": {"item":str,"comp":str,"type":str,"track":int,"timeline":str},
 "read_values": {"tool":str,"ids":list,"item":str,"comp":str,"type":str,"track":int,"timeline":str},
 "sample": {"tool":str,"input_id":str,"start":int,"end":int,"step":int,"item":str}, "links": {"tool":str,"item":str},
 "fusion_export": {"item":str,"comp":int,"name":str,"type":str,"track":int,"timeline":str},
 "fusion_run": {"run":str,"args":dict,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
-"fusion_paste": {"settings":str,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
+"fusion_place_paste": {"item":str,"settings":str,"label":str,"connect":list},
+"fusion_tidy": {"item":str,"names":list,"prefix":str,"lane":list,"stacks":dict},
+"fusion_stack": {"item":str,"merge":str,"group":bool,"name":str},
+"timeline_focus": {"keep":list},
+"timeline_unfocus": {},
+"pack_section": {"timeline":str,"start":int,"end":int,"name":str,"handles":int,"brief":bool},
+"fusion_delete": {"item":str,"names":list,"label":str,"bridge":bool},
 "set_keys": {"tool":str,"input":str,"keys":dict,"absolute":bool,"item":str,"comp":str,"label":str},
 "subtitle_transcriptions": {"track":int,"timeline":str,"expectedProject":str,"expectedTimeline":str,"startMissing":bool},
 "subtitle_add_track": {"expectedProject":str,"expectedTimeline":str,"name":str},
 "subtitle_textplus_apply": {"expectedProject":str,"expectedTimeline":str,"item":str,"captions":list},
-"still": {"frame":int,"item":str,"name":str},
+"still": {"frame":int,"item":str,"name":str,"max_dimension":int,"roi":list},
 }
 # What each tool does and its traps: the text Claude and Codex read when choosing a tool.
 DOCS = {
+"timeline_use": "Make the named timeline current; return previous/current names; error if missing.",
+"keys": "Read animated inputs for tool name prefix: frame/value pairs; at most 200 inputs and 2000 keys; truncated flag.",
+"pack_section": "Pack all contained video in absolute [start, end) frames into one compound; leave audio on the main timeline. brief=true returns status, warnings, frame comparisons, verified and manifest only. Handles default 20; missing source handles use held PNGs imported into pack handles. Mixed clip on/off states refuse before editing. Refuses crossing clips/transitions and generators without media (pack by hand). Preserves properties, fades, enabled states and unchanged Fusion comps, compares three before/after PNGs, and restores the current timeline on errors. Restricted to test timelines whose names end - test.",
+"timeline_focus": "Edit page: switch off every other video clip so Resolve processes only the sections in keep (clip names); remembers what it switched off. Run timeline_unfocus before the user plays the whole video or exports.",
+"timeline_unfocus": "Edit page: switch back on exactly the clips timeline_focus switched off.",
+"fusion_stack": "Name a merge: lays out it and every node that feeds it (no crossings, port order, never wide). group=true packs them into one group: merge = output, a group input per outside wire, panel fitted. One undo step.",
+"fusion_place_paste": "Use this to add Fusion nodes; connect=[\"Map_3D_Scene.SceneInput16=MyGroup\"] wires them while pasting, then the comp is re-arranged by its saved layout plan. native creation in fusion_run is blocked. Paste settings with compact collision-free placement and fitted groups, one undo step. Refuses existing tool names; external links need manual verification.",
+"fusion_tidy": "Tidy selected top-level names or prefix, one undo step; optional lane and stacks. Existing group internals/ports require manual group_text re-paste and reconnect.",
 "ping": "Check the Resolve bridge.",
 "info": "Resolve, project, timeline, size and fps.",
 "projects": "List projects.", "timelines": "List timelines.",
-"tracks": "List timeline tracks.", "clips": "List clips on a track.",
+"tracks": "List timeline tracks.", "clips": "List clips on a track; start/end filter overlap in half-open absolute record frames. brief=true returns name, track, start, end, type only.",
 "media": "List media-pool contents.",
 "settings": "Read project settings.",
 "fusion_comps": "List an item's Fusion comps.", "fusion_tools": "List comp tools and links.",
@@ -135,16 +150,16 @@ DOCS = {
 "sample": "Sample a Number input and report its largest jump.",
 "links": "List a tool's input/output links.",
 "fusion_export": "Export a comp.",
-"fusion_run": "Run Lua in one undo step. Never GetInput image/3D inputs.",
-"fusion_paste": "Paste settings in one undo step; reconnect external links separately.",
+"fusion_run": "Run Lua for value, wiring and animation edits in one undo step. Native node changes are blocked: use fusion_place_paste to add nodes and fusion_delete to remove them. Never GetInput image/3D inputs.",
+"fusion_delete": "Use this to remove Fusion nodes in one undo step; records dropped wires and removes new empty Merge/Merge3D strays. Consumers stay disconnected unless bridge=true explicitly requests reconnection to the deleted node upstream. Use fusion_place_paste to add nodes; fusion_run blocks native node changes.",
 "set_keys": "Set keys with absolute LH/RH handles; return jump check.",
 "subtitle_transcriptions": "Read per-source Studio transcriptions on an audio track; startMissing starts one source. Poll until its words are ready before changing timelines.",
 "subtitle_add_track": "Add and save a native subtitle track on the named current project/timeline; existing tracks are reused without changing clips.",
 "subtitle_textplus_apply": "Attach or update one editable Text+ caption overlay on a full-length video clip from exact frame-timed caption rows; preserves the existing MediaOut source.",
-"still": "Export one timeline frame on any page; restore playhead; return JPEG preview.",
+"still": "Export a frame without seeking; full size file and 1600px JPEG preview by default. max_dimension explicitly caps file and preview; roi=[x,y,w,h] crops fractions. Older Resolve uses a self-restoring seek.",
 }
 
-REQUIRED = {"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"},"subtitle_add_track":{"expectedProject","expectedTimeline"},"subtitle_textplus_apply":{"expectedProject","expectedTimeline","item","captions"}}
+REQUIRED = {"timeline_use":{"name"},"keys":{"item","prefix"},"pack_section":{"timeline","start","end","name"},"fusion_delete":{"item","names"},"fusion_place_paste":{"item","settings"},"fusion_tidy":{"item"},"fusion_stack":{"item","merge"},"timeline_focus":{"keep"},"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"},"subtitle_add_track":{"expectedProject","expectedTimeline"},"subtitle_textplus_apply":{"expectedProject","expectedTimeline","item","captions"}}
 
 def _run_lua(code, item="main"):
     """Lua function text sent as code (via a temp .lua file and "@lua:"), the way
@@ -168,6 +183,7 @@ def register(name, fields):
             extra = a.pop("args", {})
             if not isinstance(extra, dict): raise ValueError("fusion_run args must be a dict")
             a.update(extra)
+            a["args"] = extra  # old scripts may still read ctx.args.args
         if name == "fusion_run":
             run=a["run"]
             candidate=Path(run).expanduser()
@@ -182,9 +198,6 @@ def register(name, fields):
                     return _call(name,a)
                 finally:
                     Path(tmp.name).unlink(missing_ok=True)
-        if name == "fusion_paste" and isinstance(a.get("settings"),str):
-            path=Path(a["settings"]).expanduser()
-            if path.is_file(): a["settings"]=path.read_text(encoding="utf-8")
         if name == "sample":
             if a.get("step",1)<=0 or a["end"] < a["start"]: raise ValueError("sample requires step > 0 and end >= start")
             code=bridgecli.make_lua("sample", {"tool":a["tool"],"input_id":a["input_id"],"start":a["start"],"end":a["end"],"step":a.get("step",1)})
@@ -198,7 +211,7 @@ def register(name, fields):
         if name == "still":
             result=_call(name,a)
             if result.get("path"):
-                result.update(bridge.keep_still(Path(result["path"])))
+                result.update(bridge.keep_still(Path(result["path"]), a["max_dimension"]) if "max_dimension" in a else bridge.keep_still(Path(result["path"])))
             return result
         return _tool_result(name, _call(name,a))
     impl.__name__=name; impl.__doc__=DOCS.get(name, f"Call the Resolve bridge {name} operation.")
@@ -208,6 +221,23 @@ def register(name, fields):
     globals()[name] = impl
 
 for tool_name, fields in SPECS.items(): register(tool_name,fields)
+
+@mcp.tool()
+def fusion_snapshot(item: str, label: str = "manual", timeline: str = "") -> dict:
+    """Snapshot an item's active Fusion comp; keep its newest 20 snapshots."""
+    return _call("fusion_snapshot", {"item": item, "label": label, **({"timeline": timeline} if timeline else {})})
+
+
+@mcp.tool()
+def fusion_snapshots(item: str, timeline: str = "") -> list:
+    """List an item's comp snapshots, newest first."""
+    return _call("fusion_snapshots", {"item": item, **({"timeline": timeline} if timeline else {})})
+
+
+@mcp.tool()
+def fusion_rollback(item: str, snapshot: str = "latest", timeline: str = "") -> dict:
+    """Load a snapshot and keep the old comp under a before rollback name."""
+    return _call("fusion_rollback", {"item": item, "snapshot": snapshot, **({"timeline": timeline} if timeline else {})})
 
 @mcp.tool()
 def subtitles_srt(output: str, expected_project: str, expected_timeline: str,
@@ -312,16 +342,17 @@ def frames_get(section: str = "") -> dict:
             "requests": [row for row in state["requests"] if row["status"] == "open"]}
 
 @mcp.tool()
-def journal_get(q: str = "", tag: str = "") -> str:
-    """Read finished project jobs before building anything; search tasks, notes and links."""
+def journal_get(project: str = "", q: str = "", tag: str = "", limit: int = 8) -> str:
+    """Newest finished jobs of a project (default 8) with their open/unverified lines. Older ones only when needed:
+    q=<word> searches all, limit=0 returns everything."""
     import journal
-    return journal.get(q, text=True, tag=tag or None)
+    return journal.get(q, text=True, tag=tag or None, project=project, limit=limit)
 
 @mcp.tool()
-def journal_add(who: str, project: str, task: str, link: str, more: str = "", tags: list[str] | None = None) -> dict:
-    """Record a finished job (who: claude/codex/user; task: one line, <=120 chars)."""
+def journal_add(who: str, project: str, task: str, link: str, section: str = "", done: str = "", open: str = "", unverified: str = "", tags: list[str] | None = None) -> dict:
+    """Record a finished job: task one line; done/open/unverified short; tags max 2 from: fusion, camera, map-element, subtitle, sfx, export, app, bridge, skill, data, thumbnail"""
     import journal
-    return journal.add(who, project, task, link, more, tags=tags)
+    return journal.add(who, project, task, link, section=section, done=done, open=open, unverified=unverified, tags=tags)
 
 @mcp.tool()
 def sfx_find(words: list[str] | str | None = None, max_seconds: float = 0, min_seconds: float = 0) -> list[dict]:
@@ -349,7 +380,7 @@ def sfx_generate(prompt: str, seconds: float = 0, takes: int = 1, influence: flo
     return [str(p) for p in paths]
 
 @mcp.tool()
-def stills(frames: list[int], item: str="main", sheet: str="") -> dict:
+def stills(frames: list[int], item: str | None=None, sheet: str="") -> dict:
     """Export frames and a labelled contact sheet."""
     if not sheet:
         import time
@@ -357,9 +388,13 @@ def stills(frames: list[int], item: str="main", sheet: str="") -> dict:
     if not frames: raise ValueError("frames must contain at least one frame")
     paths=[]
     for frame in frames:
-        res=_call("still",{"frame":frame,"item":item})
+        res=_call("still",dict(frame=frame, **({"item":item} if item is not None else {})))
         paths.append(bridge.keep_still(Path(res["path"]))["path"])
-    out=Path(sheet).expanduser().resolve(); bridgecli.sheet(paths,frames,str(out))
+    out=Path(sheet).expanduser()
+    if not out.suffix: out=out.with_suffix(".jpg")
+    if out.parent == Path("."): out=bridge.SNAPS / out
+    out=out.resolve(); out.parent.mkdir(parents=True, exist_ok=True)
+    bridgecli.sheet(paths,frames,str(out))
     return {"frames":frames,"paths":paths,"sheet":str(out)}
 
 if __name__ == "__main__":

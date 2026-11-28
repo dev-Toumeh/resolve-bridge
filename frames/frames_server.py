@@ -47,6 +47,32 @@ def write_data(path, data):
             os.unlink(tmp)
 
 
+JOURNAL_TAGS = {
+    "fusion": "Fusion comps, nodes, templates, keyframes",
+    "camera": "Camera moves",
+    "map-element": "Flags, outlines, labels, icons, tracks, highlights, counters, routes on the map",
+    "subtitle": "Subtitles, captions, transcription",
+    "sfx": "Sound effects, audio",
+    "export": "Render, export, delivery",
+    "app": "Map-generator app, packages, plates",
+    "bridge": "Resolve-bridge, MCP, frames page, its tools",
+    "skill": "Skills, memory, docs, workflow",
+    "data": "Data fetching, CSV, geocoding, research",
+    "thumbnail": "Thumbnails, PhotoCraft",
+}
+PROJECT_ALIASES = {
+    "gulf-trains": "gulf-trains", "china-sv-usa": "china-sv-usa", "money": "china-sv-usa",
+    "edit-projects": "workspace", "skills": "workspace", "edit-projects-skills": "workspace",
+    "tools": "workspace", "map-app": "map-generator", "davinvi-resolve": "davinci-resolve",
+}
+
+
+def normalize_project(project):
+    slug = re.sub(r"[^\w-]+|_+", "-", project.strip().lower()).strip("-")
+    slug = re.sub(r"-+", "-", slug)
+    return PROJECT_ALIASES.get(slug, slug)
+
+
 def journal_default():
     return Path(os.getenv("FRAMES_JOURNAL", str(DEFAULT_JOURNAL))).expanduser()
 
@@ -62,20 +88,30 @@ def journal_tags(tags):
     return result
 
 
-def journal_rows(path, q="", tags=None):
+def journal_rows(path, q="", tags=None, project=""):
     rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
     rows = [dict(row, tags=journal_tags(row.get("tags", []))) for row in rows]
     q = q.casefold()
+    project = normalize_project(project)
     required = set(journal_tags(tags or []))
-    return sorted((row for row in reversed(rows) if required.issubset(row["tags"]) and (not q or
-                   any(q in row.get(key, "").casefold() for key in ("task", "more", "link")))),
+    return sorted((row for row in reversed(rows) if required.issubset(row["tags"]) and
+                   (not project or normalize_project(row.get("project", "")) == project) and (not q or
+                   any(q in row.get(key, "").casefold() for key in ("task", "link", "section", "done", "open", "unverified", "more")))),
                   key=lambda row: row["date"], reverse=True)
 
 
 def journal_text(rows):
-    return "".join(f"{r['date']} {r['who']}: {r['task']} -> {r['link']}" +
-                   ("  " + " ".join("#" + tag for tag in r.get("tags", [])) if r.get("tags") else "") +
-                   "\n" for r in rows)
+    lines = []
+    for r in rows:
+        project = r.get("project", "") + (" / " + r["section"] if r.get("section") else "")
+        tags = "  " + " ".join("#" + tag for tag in r["tags"]) if r.get("tags") else ""
+        lines.append(f"{r['date']} {r['who']} {project}: {r['task']} -> {r['link']}{tags}")
+        for key in ("open", "unverified"):
+            if r.get(key): lines.append(f"  {key}: {r[key]}")
+        if r.get("more") and not any(r.get(key) for key in ("done", "open", "unverified")):
+            more = " ".join(r["more"].split())[:160]
+            lines.append(f"  more: {more}")
+    return "\n".join(lines) + ("\n" if lines else "")
 
 
 def journal_entry(obj):
@@ -87,7 +123,9 @@ def journal_entry(obj):
             raise ValueError(f"{key} must be nonempty, single-line text")
         row[key] = value
     if row["who"] not in ("claude", "codex", "user"): raise ValueError("invalid who")
-    if len(row["task"]) > 120: raise ValueError("task exceeds 120 characters")
+    if len(row["task"]) > 120: raise ValueError(f"task: {len(row['task'])} > 120 characters")
+    row["project"] = normalize_project(row["project"])
+    if not row["project"]: raise ValueError("project must contain a slug")
     row["date"] = obj.get("date", now()[:10])
     if not isinstance(row["date"], str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["date"]):
         raise ValueError("date must be YYYY-MM-DD")
@@ -95,10 +133,26 @@ def journal_entry(obj):
     row["id"] = obj.get("id", uuid.uuid4().hex[:12])
     if not isinstance(row["id"], str) or not row["id"].strip(): raise ValueError("invalid id")
     if "more" in obj:
-        if not isinstance(obj["more"], str) or len(obj["more"]) > 1000: raise ValueError("more must be short text (<= 1000 characters)")
+        if not isinstance(obj["more"], str): raise ValueError("more must be text")
+        if len(obj["more"]) > 1000: raise ValueError(f"more: {len(obj['more'])} > 1000 characters")
         row["more"] = obj["more"]
-    hashtags = re.findall(r"(?<![\w#])#([\w]+(?:-[\w]+)*)", row["task"] + " " + row.get("more", ""))
-    row["tags"] = journal_tags(journal_tags(obj.get("tags", [])) + hashtags)
+    for key, limit in (("section", 40), ("done", 400), ("open", 400), ("unverified", 400)):
+        if key in obj:
+            value = obj[key]
+            if not isinstance(value, str) or any(c in value for c in "\r\n"):
+                raise ValueError(f"{key} must be single-line text")
+            if len(value) > limit: raise ValueError(f"{key}: {len(value)} > {limit} characters")
+            row[key] = value
+    allowed = ", ".join(JOURNAL_TAGS)
+    tags = obj.get("tags", [])
+    if not isinstance(tags, list) or len(tags) > 2:
+        raise ValueError(f"tags must be a list of at most 2 from: {allowed}")
+    try:
+        row["tags"] = journal_tags(tags)
+    except ValueError as error:
+        raise ValueError(f"tags must be from: {allowed}") from error
+    if any(tag not in JOURNAL_TAGS for tag in row["tags"]):
+        raise ValueError(f"tags must be from: {allowed}")
     return row
 
 
@@ -182,20 +236,21 @@ def app(data_path, open_browser=False, port=1745, journal_path=None):
                 except (ValueError, TypeError) as error:
                     self.send_json({"error": str(error)}, 400); return
             if parsed.path == "/journal":
-                raw = (ROOT / "journal.html").read_bytes()
+                raw = (ROOT / "journal.html").read_text().replace("__JOURNAL_TAGS__", json.dumps(JOURNAL_TAGS)).encode("utf-8")
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw); return
             if parsed.path == "/api/journal/tags":
                 with lock: rows = journal_rows(journal_path)
-                counts = {}
+                counts = dict.fromkeys(JOURNAL_TAGS, 0)
                 for row in rows:
-                    for tag in row["tags"]: counts[tag] = counts.get(tag, 0) + 1
-                self.send_json(dict(sorted(counts.items())))
+                    for tag in row["tags"]:
+                        if tag in counts: counts[tag] += 1
+                self.send_json(counts)
                 return
             if parsed.path == "/api/journal":
                 query = parse_qs(parsed.query)
                 try:
-                    with lock: rows = journal_rows(journal_path, query.get("q", [""])[0], query.get("tag", []))
+                    with lock: rows = journal_rows(journal_path, query.get("q", [""])[0], query.get("tag", []), query.get("project", [""])[0])
                 except ValueError as error:
                     self.send_json({"error": str(error)}, 400); return
                 if query.get("format", [""])[0] == "text":
