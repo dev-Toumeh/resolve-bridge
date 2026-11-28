@@ -37,7 +37,7 @@ def video_data():
     # kit/build.py loads these templates and replaces HERE with its temp output.
     return CONFIG_DATA if HERE == SOURCE_DIR else HERE
 TRACKS = Path(_CFG['data_dir']).expanduser() / 'tracks'
-MODELS = Path.home() / 'edit-projects/general/3d-objects/kenney_train-kit/Models/FBX format'
+MODELS = Path.home() / 'edit-projects/assets/3d-objects/kenney_train-kit/Models/FBX format'
 COLORMAP = 'f3c7b0df-b672-46b4-9911-aca0863deb5e'  # colormap.png in the media pool
 SCALE = 6e-05          # as the old train: a car ~67 screen px long, ~34 px wide
 Z = 0.0025             # above the station dots (0.00207), below the labels (0.01)
@@ -49,6 +49,10 @@ EXTENT = {'train-electric-double-a': (1.25, 1.25), 'train-electric-double-b': (1
           'train-diesel-box-a': (1.473, 1.15), 'train-diesel-box-b': (1.45, 1.15), 'train-diesel-box-c': (1.45, 1.15)}
 
 KINDS = {
+    'bahrain': dict(group='BHR_Train', scale=1.2e-05, cars=['train-electric-double-a', 'train-electric-double-b', 'train-electric-double-c'],
+                    appear=2970, start=2975, end=3020, hide=3030, route='manama-dammam', stations=[]),
+    'qatar': dict(group='QAT_Train', scale=3e-05, cars=['train-electric-double-a', 'train-electric-double-b', 'train-electric-double-c'],
+                  appear=2881, start=2885, end=2938, hide=2945, route='doha-alahsa', stations=[]),
     # group, cars, route, frames: appear (pop starts), start (leaves), end (front
     # car at the route's end), hide (pop out ends), stations (city json, frame).
     'passenger': dict(group='SAU_North_Train', cars=['train-electric-double-a', 'train-electric-double-b', 'train-electric-double-c'],
@@ -63,10 +67,13 @@ KINDS = {
                  appear=788, start=796, hide=1179, route='riyadh-dammam', stations=[], end=973),
     'haramain': dict(group='SAU_Haramain_Train', cars=['train-electric-bullet-a', 'train-electric-bullet-b', 'train-electric-bullet-c'],
                      appear=1181, start=1189, hide=1458, route='makkah-madinah', stations=[], end=1258),
-    # UAE (2026-10-26, user): appears with Al-Ghuwaifat's pop, reaches Fujairah
-    # at its pop peak, gone when Oman starts (2000).
+    # UAE (user's frames, 2026-10-26): on Al-Ghuwaifat at 1847, at Fujairah at
+    # 1925, out with the UAE labels (their fade starts at 2000, gone at 2006).
     'uae': dict(group='UAE_Train', cars=['train-diesel-box-a', 'train-diesel-box-b', 'train-diesel-box-c'],
-                appear=1839, start=1847, hide=2000, route='alghuwaifat-fujairah', stations=[], end=1912),
+                appear=1847, start=1847, hide=2006, route='alghuwaifat-fujairah', stations=[], end=1925),
+    # Kuwait timings are placeholders pending the user's final frames.
+    'kuwait': dict(group='KWT_Train', scale=3e-05, cars=['train-electric-double-a', 'train-electric-double-b', 'train-electric-double-c'],
+                   appear=2686, start=2690, end=2730, hide=2751, route='kuwaitcity-rasalkhair', stations=[]),
 }
 
 
@@ -75,11 +82,21 @@ def route(name):
     join = lambda a, b: np.vstack([a, b[1:]])
     near = lambda p, q: int(np.hypot(*(p - q).T).argmin())
     station = lambda city: np.array(json.loads((video_data() / f'city_{city}.json').read_text())['station_detail_px'])
+    if name == 'manama-dammam':
+        return join(paths('bhr')[0], paths('bhr_saudi_link')[0])
+    if name == 'doha-alahsa':
+        # Qatar line to the Salwa junction, then the Saudi section on to Al-Ahsa.
+        return join(paths('qat')[0], paths('salwa_alahsa')[0])
     if name == 'riyadh-dammam':
         # The direct Riyadh - Al-Ahsa line (via Al-Kharj), then the main line
         # from Al-Ahsa to Dammam's station.
         main, direct = paths('east')
         return join(direct, main[near(main, direct[-1]):near(main, station('dammam')) + 1])
+    if name == 'kuwaitcity-nuwaiseeb':
+        return paths('kwt')[0]
+    if name == 'kuwaitcity-rasalkhair':
+        # Kuwait line, then the future link to the Saudi line at Ras Al-Khair.
+        return join(paths('kwt')[0], paths('saudi_link')[0])
     if name == 'alghuwaifat-fujairah':
         return paths('uae')[0]
     if name == 'makkah-madinah':
@@ -112,7 +129,8 @@ def main():
     seg = np.hypot(*np.diff(pts, axis=0).T)
     arc = np.r_[0, np.cumsum(seg)]
     at = lambda s: np.c_[np.interp(s, arc, pts[:, 0]), np.interp(s, arc, pts[:, 1])]
-    ext = [np.array(EXTENT[m]) * 100 * SCALE for m in K['cars']]  # FBX = 100 x OBJ
+    scale = K.get('scale', SCALE)  # a short route at close zoom needs a smaller train
+    ext = [np.array(EXTENT[m]) * 100 * scale for m in K['cars']]  # FBX = 100 x OBJ
     lengths = [f + b for f, b in ext]
     # Front car origin to each car's origin: this car's back + the next one's front (coupled).
     lag = np.r_[0, np.cumsum([(a[1] + b[0]) * 0.98 for a, b in zip(ext, ext[1:])])]
@@ -134,7 +152,7 @@ def main():
     tools, names = [], []
     pop = [(K['appear'], 0), (K['appear'] + 5, 1.15), (K['appear'] + 8, 1),
            (K['hide'] - 6, 1), (K['hide'] - 3, 1.1), (K['hide'], 0)]
-    tools.append(keys(f"{G}_PopScale", [f for f, _ in pop], [max(v * SCALE, 1e-9) for _, v in pop]))
+    tools.append(keys(f"{G}_PopScale", [f for f, _ in pop], [max(v * scale, 1e-9) for _, v in pop]))
     report = {'group': G, 'route_world_len': float(arc[-1]), 'anchors': anchors, 'cars': []}
     for i, (model, d) in enumerate(zip(K['cars'], lag), 1):
         s = np.clip(front - d, 0, arc[-1])

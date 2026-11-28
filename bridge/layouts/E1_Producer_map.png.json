@@ -1,0 +1,30 @@
+{
+ "lane": [
+  "Map_3D_Camera",
+  "Map_3D_Scene",
+  "Map_3D_Renderer",
+  "E1_Over",
+  "MediaOut1"
+ ],
+ "stacks": {
+  "world": [
+   "Map_World_BG",
+   "Map_3D_World_BG",
+   "Map_3D_World_BG_Wrap",
+   "Map_USA_Detail_Image",
+   "Map_3D_USA_Detail"
+  ],
+  "borders": [
+   "Borders_"
+  ],
+  "paper": [
+   "Paper_",
+   "MediaIn2"
+  ],
+  "e1": [
+   "E1_Producer",
+   "E1_Scene",
+   "E1_Renderer"
+  ]
+ }
+}

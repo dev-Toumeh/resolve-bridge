@@ -1,12 +1,6 @@
--- Offline test for claude_bridge.lua: runs the real script under LuaJIT with a
--- fake Fusion (prefs in a table; GetPrefs returns nothing for unset keys, as
--- the real one does) and a fake Resolve, through every op, three bad requests
--- and stop. Answers go to answers.txt, one JSON per line.
---   luajit bridge_test.lua claude_bridge.lua
--- Fakes for the bridge: prefs in a table, a project with one timeline.
-local prefs, saved, answers = {}, 0, {}
-fusion = { SetPrefs = function(_, k, v) prefs[k] = v; if k == "Global.ClaudeBridge.Response" then answers[#answers + 1] = v end end,
-           GetPrefs = function(_, k) if prefs[k] ~= nil then return prefs[k] end end, SavePrefs = function() saved = saved + 1 end }
+-- Offline fake Studio runs the real Lua dispatcher one request at a time.
+local answers = {}
+fusion = { SetData = function(_, k, v) answers[#answers + 1] = v end }
 -- A fake composition: tools by name, undo and lock bookkeeping.
 local undo, locks, pasted, exported = { open = 0, done = 0 }, 0, nil, nil
 local function fakeTool(name, id, parent)
@@ -41,73 +35,115 @@ local selected = false
 comp.CurrentFrame = { FlowView = { Select = function() selected = true end } }
 comp.Paste = function(_, t) pasted = t end
 fusion.GetCurrentComp = function() return comp end
-local item = { GetName = function() return 'clip "a"\n' end, GetStart = function() return 86400 end, GetEnd = function() return 86500 end,
+local item = { GetName = function() return "main" end, GetStart = function() return 86400 end, GetEnd = function() return 86500 end,
   GetDuration = function() return 100 end, GetSourceStartFrame = function() return 0 end, GetSourceEndFrame = function() return 99 end,
   GetClipEnabled = function() return true end, GetClipColor = function() return "" end,
   GetFusionCompCount = function() return 1 end, GetFusionCompNameList = function() return { "Composition 1" } end,
   GetFusionCompByIndex = function(_, i) return i == 1 and comp or nil end, GetFusionCompByName = function(_, n) return n == "Composition 1" and comp or nil end,
   ExportFusionComp = function(_, path) exported = path; return true end,
   GetMediaPoolItem = function() return { GetName = function() return "a.mp4" end, GetClipProperty = function(_, k) return "/x/a.mp4" end } end }
-local markers = {}
+local currentTC = "01:00:01:00"
+local mismatch, exportFail, renderFail = false, false, false
+local exports, page = 0, "edit"
 local tl = { GetName = function() return "Timeline 1" end, GetStartTimecode = function() return "01:00:00:00" end,
-  GetStartFrame = function() return 86400 end, GetEndFrame = function() return 90000 end, GetCurrentTimecode = function() return "01:00:01:00" end,
-  GetSetting = function(_, k) return "25" end, GetTrackCount = function(_, k) return k == "video" and 1 or 0 end,
-  GetTrackName = function() return "V1" end, GetItemListInTrack = function() return { item } end,
-  GetMarkers = function() return markers end,
-  AddMarker = function(_, f, c, n, note, d, data) markers[f] = { color=c,name=n,note=note,duration=d,customData=data }; return true end,
-  DeleteMarkerAtFrame = function(_, f) markers[f] = nil; return true end,
-  DeleteMarkerByCustomData = function(_, data) for f,m in pairs(markers) do if m.customData == data then markers[f]=nil end end; return true end }
+  GetStartFrame = function() return 86400 end, GetEndFrame = function() return 90000 end,
+  GetCurrentTimecode = function() return currentTC end,
+  SetCurrentTimecode = function(_, tc) if not mismatch or tc == "01:00:01:00" then currentTC = tc end; return true end,
+  GetSetting = function() return "24" end, GetTrackCount = function(_, k) return k == "video" and 1 or 0 end,
+  GetTrackName = function() return "V1" end, GetItemListInTrack = function() return { item } end }
 local root = { folders = {}, GetName = function() return "Master" end, GetClipList = function() return {} end,
   GetSubFolderList = function(self) return self.folders end }
-local pool
-pool = { GetRootFolder = function() return root end,
-  AddSubFolder = function(_, parent, name) local f={name=name,clips={}}; f.GetName=function() return name end; f.GetSubFolderList=function() return {} end; parent.folders[#parent.folders+1]=f; return f end,
-  SetCurrentFolder = function(_, f) pool.current=f end,
-  ImportMedia = function(_, paths) local cs={}; for i,path in ipairs(paths) do cs[i]={GetName=function() return path:match("([^/]+)$") end} end; return cs end }
+local pool = { GetRootFolder = function() return root end }
 local p = { GetName = function() return "gulf_trains" end, GetTimelineCount = function() return 1 end, GetTimelineByIndex = function() return tl end,
   GetCurrentTimeline = function() return tl end, GetSetting = function(_, k) return k and "x" or { a = "1" } end,
   GetMediaPool = function() return pool end,
-  GetRenderPresetList = function() return {"YouTube"} end,
-  LoadRenderPreset = function() return true end, SetRenderSettings = function() return true end,
-  AddRenderJob = function() return "job-1" end, StartRendering = function() return true end,
-  IsRenderingInProgress = function() return false end, GetRenderJobStatus = function() return { Job="job-1", Status="Queued" } end,
-  GetRenderJobList = function() return {{JobId="job-1"}} end, DeleteRenderJob = function() return true end }
-resolve = { GetProductName = function() return "DaVinci Resolve" end, GetVersionString = function() return "21.1" end,
+  ExportCurrentFrameAsStill = function() exports = exports + 1; if exportFail then error("export failed") end; return true end }
+resolve = { GetCurrentPage = function() return page end,
+  OpenPage = function() error("must not change pages") end,
+  GetProductName = function() return "DaVinci Resolve Studio" end, GetVersionString = function() return "21.1" end,
   GetProjectManager = function() return { GetCurrentProject = function() return p end, GetProjectListInCurrentFolder = function() return { "gulf_trains", "pakistan" } end } end }
--- Requests: every op, a bad one, an unknown one, then stop.
-local reqs = { { op = "ping" }, { op = "info" }, { op = "projects" }, { op = "timelines" }, { op = "tracks" }, { op = "clips", args = { track = 1 } },
-  { op = "markers" }, { op = "media" }, { op = "settings" }, { op = "clips", args = { timeline = "nope" } }, { op = "delete_everything" }, 42,
-  -- Fusion: by timeline item name, and the open one.
-  { op = "fusion_comps", args = { item = 'clip "a"\n' } },
-  { op = "fusion_tools", args = { item = 'clip "a"\n' } },
-  { op = "fusion_export", args = { item = 'clip "a"\n', name = "main" } },
-  { op = "fusion_paste", args = { settings = "{ Tools = { } }" } },
-  { op = "read_values", args = { tool = "Map_Wide" } },
-  { op = "set_keys", args = { tool="Map_Wide", input="Center", keys={ [10]={value=1,LH={9,0},RH={11,2}}, [12]={value=3} } } },
-  { op = "render_presets" }, { op = "render_add", args = { preset="YouTube", settings={TargetDir="/tmp"} } },
-  { op = "render_start", args = { job="job-1" } }, { op = "render_status", args = { job="job-1" } },
-  { op = "render_jobs" }, { op = "render_delete", args = { job="job-1" } },
-  { op = "media_import", args = { paths={"/tmp/a.mov"}, bin="test" } },
-  { op = "marker_add", args = { frame=4, name="test", customData="test" } },
-  { op = "marker_delete", args = { customData="test" } },
-  { op = "fusion_run", args = { item = 'clip "a"\n', run = function(ctx) ctx.comp:FindTool("Map_Wide"):SetInput("Blend", 0.5); return { set = ctx.comp:FindTool("Map_Wide").Blend } end } },
-  { op = "fusion_run", args = { run = function(ctx) error("boom") end } },
-  { op = "fusion_tools", args = { item = "missing" } },
-  { op = "stop" } }
-local n = 0
-bmd = { fileexists = function(f) return tonumber(f:match("req_(%d+)%.lua$")) <= #reqs end, wait = function() end,
-  readstring = function(s) return assert(loadstring("return " .. s))() end }
-local realdofile = dofile
-dofile = function(f) local i = tonumber(f:match("req_(%d+)%.lua$")); return reqs[i] end
-realdofile(arg[1])
-local out = io.open("answers.txt", "w"); for _, a in ipairs(answers) do out:write(a, "\n") end; out:close()
-print("answers", #answers, "saves", saved, "status", prefs["Global.ClaudeBridge.Status"], "next", prefs["Global.ClaudeBridge.Next"])
-local okCount = 0
-for i, a in ipairs(answers) do
-  local ok = a:match('"ok":true') ~= nil
-  if ok then okCount = okCount + 1 end
-  print(i, ok and "ok" or "expected error")
+
+local canvas = fakeTool("ARE_Canvas", "Background")
+local three = fakeTool("Group3D", "GroupOperator")
+canvas.FindMainOutput = function() return { GetAttrs = function() return { OUTS_DataType = "Image" } end } end
+three.FindMainOutput = function() return { GetAttrs = function() return { OUTS_DataType = "DataType3D" } end } end
+comp.tools[#comp.tools+1] = canvas
+comp.tools[#comp.tools+1] = three
+comp.CurrentTime = 45
+local temp
+-- Like Resolve: with a tool selected, AddTool splices the new tool after it, so the bridge must
+-- clear the selection first (MediaOut1 got relinked this way, 2026-10-28).
+comp.ActiveTool = canvas
+comp.SetActiveTool = function(_, tool) comp.ActiveTool = tool end
+comp.AddTool = function(_, id)
+  assert(id == "Saver")
+  assert(comp.ActiveTool == nil, "AddTool called with a tool selected: it would be spliced in")
+  temp = { inputs = {}, SetAttrs = function() end,
+    Output = { GetConnectedInputs = function() return {} end },
+    ConnectInput = function(_, name, output) assert(name == "Input"); assert(output) end }
+  temp.SetInput = function(_, k, v) temp.inputs[k] = v end
+  temp.Delete = function() comp:DeleteTool(temp) end
+  comp.tools[#comp.tools+1] = temp
+  return temp
 end
-print("ok answers", okCount, "of", #answers)
--- Every edit is exactly one undo step, closed even when it fails; locks undone.
-print("undo opened", undo.open, "closed", undo.done, "locks", locks, "pasted", type(pasted), "selected", selected, "exported", exported and exported:match("[^/]+$"))
+comp.DeleteTool = function(_, tool)
+  for i,t in ipairs(comp.tools) do if t == tool then table.remove(comp.tools,i); return end end
+  error("tool not found")
+end
+comp.Render = function(_, settings)
+  assert(settings.Wait and settings.Start == 1830 and settings.End == 1830 and settings.Tool == temp)
+  if renderFail then error("render blocked in Resolve") end
+  -- Like Resolve: trailing digits are the frame-number field (padding = digit count).
+  local clip = temp.inputs.Clip:gsub("(%d+)(%.%w+)$", function(d, ext) return string.format("%0" .. #d .. "d", settings.Start) .. ext end)
+  local f = assert(io.open(clip, "wb"))
+  f:write("\137PNG\r\n\26\n", "\0\0\0\13IHDR", "\0\0\8\112\0\0\15\0")
+  f:close()
+  return true
+end
+bmd = { readstring = function(s) return assert(loadstring("return " .. s))() end }
+CLAUDE_BRIDGE_OUTPUT = arg[2] or "/tmp"
+local function request(op, args, expected)
+  CLAUDE_BRIDGE_CALL = { id = #answers+1, op = op, args = args or {} }
+  dofile(arg[1])
+  local answer = answers[#answers]
+  assert(answer:find('"ok":' .. tostring(expected), 1, true), answer)
+  assert(CLAUDE_BRIDGE_CALL == nil)
+  assert(undo.open == undo.done and locks == 0)
+  return answer
+end
+for _,op in ipairs({"ping","info","projects","timelines","tracks","clips","media","settings","fusion_tools"}) do
+  request(op, {}, true)
+end
+request("fusion_comps", {item="main"}, true)
+request("fusion_export", { item = "main" }, true)
+request("read_values", {tool="Map_Wide"}, true)
+request("fusion_run", {run=function() error("boom") end}, false)
+request("fusion_tools", {item="missing"}, false)
+request("delete_everything", {}, false)
+request("still", {frame=1830, _legacy=true}, true)
+assert(currentTC == "01:00:01:00" and exports == 1 and page == "edit")
+mismatch = true
+assert(request("still", {frame=1830, _legacy=true}, false):find("seek mismatch",1,true))
+assert(exports == 1 and currentTC == "01:00:01:00")
+mismatch = false; exportFail = true
+request("still", {frame=1830, _legacy=true}, false)
+assert(currentTC == "01:00:01:00")
+print("Studio Lua checks passed: " .. #answers .. " requests; undo balanced")
+-- Native frame exports select the item or timeline, preserve comp-frame trim semantics,
+-- pass crop/size options through, and never seek or export via the legacy API.
+local nativeOffset, nativeOptions
+local function exportFrame(self, offset, options)
+  nativeOffset, nativeOptions = offset, options
+  return { success=true, width=800, height=450 }
+end
+local beforeNativeExports = exports
+tl.ExportFrame = exportFrame
+request("still", {frame=120, max_dimension=800, roi={0.1,0.2,0.3,0.4}}, true)
+assert(nativeOffset == 120 and nativeOptions.maxDimension == 800)
+assert(nativeOptions.roiX == 0.1 and nativeOptions.roiHeight == 0.4)
+assert(currentTC == "01:00:01:00" and exports == beforeNativeExports)
+item.ExportFrame = exportFrame
+item.GetLeftOffset = function() return 10 end
+request("still", {item="main",frame=120}, true)
+assert(nativeOffset == 110)
+assert(currentTC == "01:00:01:00" and exports == beforeNativeExports)

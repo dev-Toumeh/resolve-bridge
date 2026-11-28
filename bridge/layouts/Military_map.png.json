@@ -1,0 +1,42 @@
+{
+ "lane": [
+  "Map_3D_Scene",
+  "Map_3D_Camera",
+  "Map_3D_Renderer",
+  "S1_Legend",
+  "MediaOut1"
+ ],
+ "stacks": {
+  "Bases": [
+   "S1_Bases"
+  ],
+  "Flag": [
+   "S1_Flag"
+  ],
+  "World": [
+   "Map_World_BG",
+   "Map_3D_World_BG",
+   "Map_3D_World_BG_Wrap"
+  ],
+  "Paper": [
+   "Paper_",
+   "MediaIn2"
+  ],
+  "Borders": [
+   "Borders_"
+  ],
+  "Fleets": [
+   "S2_Fleets",
+   "S2F_Formation2"
+  ],
+  "Straits": [
+   "S2_Straits"
+  ],
+  "Factories": [
+   "S1_Factories"
+  ],
+  "S1_FactoryLines": [
+   "S1_FactoryLines"
+  ]
+ }
+}

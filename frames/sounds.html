@@ -1,0 +1,80 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sound effects</title>
+<style>
+:root{font:16px system-ui;color-scheme:light dark;--bg:#fff;--fg:#171717;--card:#f2f3f5;--line:#bbb;--accent:#155acb;--playing-bg:#e0ebfc}@media(prefers-color-scheme:dark){:root{--bg:#17191c;--fg:#eee;--card:#25292e;--line:#50555b;--accent:#8db8ff;--playing-bg:#293b55}}*{box-sizing:border-box}body{margin:auto;padding:1rem;max-width:1100px;background:var(--bg);color:var(--fg)}section{background:var(--card);padding:1rem;border-radius:10px;margin:1rem 0}input,button,select,textarea{font:inherit;padding:.4rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}button{cursor:pointer}h2{margin-top:0}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.4rem;border-bottom:1px solid var(--line)}td input{width:100%;min-width:4rem}td input[type=number]{width:6rem}.overflow{overflow-x:auto}.tools{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.7rem 0}.chip{font-size:.8rem}.chip[aria-pressed=true]{outline:2px solid var(--fg)}label{display:inline-flex;gap:.4rem;align-items:center}textarea{width:100%}small{opacity:.75}.badge{font-size:.75rem;border:1px solid var(--line);border-radius:6px;padding:.1rem .3rem}tr.selected{outline:2px solid var(--fg)}#message{min-height:1.5em}audio{width:100%;margin:.4rem 0}.sound-name{overflow-wrap:anywhere}.library-box{max-height:28rem;overflow-y:auto}.library-box thead th{position:sticky;top:0;background:var(--card)}#library td{padding:.25rem .4rem}#library td:last-child{white-space:nowrap}
+/* Shared play controls: progress is an angle, updated by the single audio player. */
+.sfx-play{position:relative;width:2rem;height:2rem;padding:0;border-radius:50%;margin:3px;transition:transform .15s,border-color .15s}
+.sfx-play:hover,.sfx-play:focus-visible{transform:scale(1.08);border-color:var(--accent)}
+.sfx-play:focus-visible{outline:2px solid var(--accent);outline-offset:5px}
+.sfx-play[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+.sfx-play.is-playing::after{content:"";position:absolute;inset:-4px;border-radius:50%;pointer-events:none;background:conic-gradient(var(--accent) var(--progress,0deg),transparent 0);mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 0)}
+.sfx-play.is-loading{animation:sfx-pulse 1s ease-in-out infinite}
+@keyframes sfx-pulse{50%{opacity:.45}}
+tr:has(.sfx-play[aria-pressed=true]),#takes p:has(.sfx-play[aria-pressed=true]){background:var(--playing-bg)}
+@media(prefers-reduced-motion:reduce){.sfx-play{transition:none}.sfx-play:hover,.sfx-play:focus-visible{transform:none}.sfx-play.is-loading{animation:none}}
+</style><body>
+<header id="shared-header"></header><script src="/header.js"></script>
+<p id="message" role="status"></p><audio id="player" controls hidden></audio>
+<section><h2>Library</h2><div class="tools"><input id="search" type="search" placeholder="Search sounds" aria-label="Search sounds"><label>Length<select id="length"><option value="any">Any</option><option value="short">&lt; 1 s</option><option value="medium">1–4 s</option><option value="long">&gt; 4 s</option></select></label><button id="reindex">Rebuild index</button></div><div id="categories" class="tools"></div><div class="overflow library-box"><table><thead><tr><th>Play</th><th>Name</th><th>Category</th><th>Seconds</th><th>LUFS</th><th>Actions</th></tr></thead><tbody id="library"></tbody></table></div></section>
+<section><h2>Cue sheet for this project</h2><p><small>Select a row before adding a library sound. Changes save when you leave a field.</small></p><div class="tools"><button id="add-cue">Add row</button><button id="suggest">Suggest from frames</button></div><div class="overflow"><table><thead><tr><th>Select</th><th>Frame</th><th>What</th><th>Sound path</th><th>Gain dB</th><th>Status</th><th>Play / remove</th></tr></thead><tbody id="cues"></tbody></table></div></section>
+<section><h2>Generate (ElevenLabs)</h2><form id="generate"><label for="prompt">Prompt</label><textarea id="prompt" name="prompt" required rows="3"></textarea><div class="tools"><label>Length (blank = auto)<input name="seconds" type="number" min="0.5" max="22" step="0.1" placeholder="auto"></label><label>Influence<input name="influence" type="number" min="0" max="1" step="0.05" value="0.3" required></label><label>Takes<input name="takes" type="number" min="1" max="4" step="1" value="1" required></label><label><input name="loop" type="checkbox">Loop</label><button>Generate</button></div></form><div id="takes"></div></section>
+<script>
+const $=s=>document.querySelector(s), message=$('#message');
+let category=null, selected=null, cueRows=[], revision=0, refreshing=false;
+function el(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e}
+function button(text,action){const b=el('button',text);b.type='button';b.onclick=()=>Promise.resolve().then(action).catch(e=>message.textContent=e.message);return b}
+async function api(path,data){const r=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const obj=await r.json();if(!r.ok)throw Error(obj.error||'Request failed');return obj}
+const audio=$('#player');
+let playingPath=null, playbackPhase='idle', playbackRequest=0, progressFrame=null;
+function playbackProgress(){return Number.isFinite(audio.duration)&&audio.duration>0?Math.max(0,Math.min(1,audio.currentTime/audio.duration)):0}
+function updatePlayButton(b){
+ const active=b.dataset.path===playingPath;
+ b.textContent=active?'■':'▶';
+ b.setAttribute('aria-pressed',String(active));
+ b.setAttribute('aria-label',(active?'Stop ':'Play ')+b.dataset.name);
+ b.classList.toggle('is-loading',active&&playbackPhase==='loading');
+ b.classList.toggle('is-playing',active&&playbackPhase==='playing');
+ b.style.setProperty('--progress',(active?playbackProgress()*360:0)+'deg');
+}
+function syncPlayback(){document.querySelectorAll('.sfx-play').forEach(updatePlayButton)}
+function stopPlayback(){
+ playingPath=null;playbackPhase='idle';playbackRequest++;
+ if(progressFrame!==null)globalThis.cancelAnimationFrame(progressFrame);
+ progressFrame=null;audio.pause();audio.removeAttribute('src');audio.load();syncPlayback();
+}
+function playbackError(){if(playingPath===null)return;stopPlayback();message.textContent='Could not play this sound.'}
+function animateProgress(){
+ syncPlayback();
+ progressFrame=playingPath!==null&&playbackPhase==='playing'?globalThis.requestAnimationFrame(animateProgress):null;
+}
+async function play(path){
+ if(playingPath===path){stopPlayback();return}
+ stopPlayback();playingPath=path;playbackPhase='loading';const request=++playbackRequest;
+ syncPlayback();audio.src='/api/sfx/audio?'+new URLSearchParams({path});
+ try{await audio.play()}catch(e){if(request===playbackRequest)playbackError()}
+}
+function playButton(path,name=path.split('/').pop()){
+ const b=button('▶',()=>play(path));b.className='sfx-play';b.dataset.path=path;b.dataset.name=name;
+ b.onkeydown=e=>{if(e.key===' '||e.key==='Spacebar'){e.preventDefault();if(!e.repeat)b.click()}};
+ updatePlayButton(b);return b;
+}
+audio.addEventListener('playing',()=>{
+ if(playingPath===null||audio.paused)return;
+ playbackPhase='playing';if(progressFrame===null)animateProgress();
+});
+audio.addEventListener('timeupdate',syncPlayback);
+audio.addEventListener('ended',stopPlayback);
+audio.addEventListener('error',playbackError);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')stopPlayback()});
+function newCue(){return {id:'cue.'+crypto.randomUUID(),frame:null,what:'',sound:'',gain_db:0,status:'proposed'}}
+async function saveCue(row){const result=await api('/api/sfx/cues',row);cueRows=result.cues}
+async function addSound(path){const row=cueRows.find(r=>r.id===selected)||newCue();await saveCue({...row,sound:path});selected=row.id;renderCues();message.textContent='Sound added to cue'}
+async function loadLibrary(){const current=++revision;const query=new URLSearchParams({q:$('#search').value});if(category!==null)query.set('category',category);const length=$('#length').value;if(length==='short')query.set('max','0.999999999');if(length==='medium'){query.set('min','1');query.set('max','4')}if(length==='long')query.set('min','4.000000001');const data=await api('/api/sfx?'+query);if(current!==revision)return;$('#categories').replaceChildren();for(const [cat,count] of [[null,''],...Object.entries(data.categories)]){const b=button(cat===null?'All categories':(cat||'(top level)')+' ('+count+')',()=>{category=cat;return loadLibrary()});b.className='chip';b.setAttribute('aria-pressed',cat===category);$('#categories').append(b)}$('#library').replaceChildren();for(const sound of data.sounds){const tr=el('tr'),playCell=el('td');playCell.append(playButton(sound.path,sound.name));tr.append(playCell);for(const value of [sound.name,sound.category,Number(sound.seconds).toFixed(2),sound.lufs??'—'])tr.append(el('td',value));if(sound.lufs!==null&&sound.lufs < -50){const badge=el('span','silent?');badge.className='badge';tr.children[1].append(' ',badge)}const actions=el('td');actions.append(button('Copy path',()=>navigator.clipboard.writeText(sound.absolute_path)),button('Add to cue',()=>addSound(sound.path)));tr.append(actions);$('#library').append(tr)}if(!data.sounds.length){const tr=el('tr'),td=el('td','No sounds found.');td.colSpan=6;tr.append(td);$('#library').append(tr)}}
+function renderCues(){const host=$('#cues');host.replaceChildren();for(const row of cueRows){const tr=el('tr');tr.classList.toggle('selected',row.id===selected);const select=el('input');select.type='radio';select.name='selected-cue';select.checked=row.id===selected;select.setAttribute('aria-label','Select cue '+row.what);select.onchange=()=>{selected=row.id;host.querySelectorAll('tr').forEach(t=>t.classList.remove('selected'));tr.classList.add('selected')};const td=el('td');td.append(select);tr.append(td);for(const key of ['frame','what','sound','gain_db','status']){const td=el('td');let input;if(key==='status'){input=el('select');for(const s of ['proposed','approved','placed'])input.append(el('option',s))}else{input=el('input');if(['frame','gain_db'].includes(key)){input.type='number';input.step=key==='frame'?'1':'0.1'}}input.value=row[key]??'';input.setAttribute('aria-label',key);input.onchange=async()=>{const previous=row[key];row[key]=['frame','gain_db'].includes(key)?(input.value===''&&key==='frame'?null:Number(input.value)):input.value;try{await saveCue(row);message.textContent='Cue saved'}catch(e){row[key]=previous;input.value=previous??'';message.textContent=e.message}};td.append(input);tr.append(td)}const tools=el('td');if(row.sound)tools.append(playButton(row.sound));tools.append(button('Remove',async()=>{await saveCue({id:row.id,delete:true});if(selected===row.id)selected=null;renderCues()}));tr.append(tools);host.append(tr)}}
+async function poll(){if(document.visibilityState==='hidden'||refreshing)return;refreshing=true;try{await loadLibrary();if(!$('#cues').contains(document.activeElement)){const result=await api('/api/sfx/cues');if(JSON.stringify(result.cues)!==JSON.stringify(cueRows)){cueRows=result.cues;renderCues()}}globalThis.pageUpdated?.()}catch(e){message.textContent=e.message}finally{refreshing=false}}
+$('#search').oninput=$('#length').onchange=()=>loadLibrary().catch(e=>message.textContent=e.message);
+$('#add-cue').onclick=async()=>{try{const row=newCue();await saveCue(row);selected=row.id;renderCues()}catch(e){message.textContent=e.message}};
+$('#suggest').onclick=async()=>{try{cueRows=(await api('/api/sfx/cues',{suggest:true})).cues;renderCues()}catch(e){message.textContent=e.message}};
+$('#reindex').onclick=async e=>{e.target.disabled=true;try{const result=await api('/api/sfx/reindex',{});message.textContent=`Measured ${result.measured} new or changed files; ${result.count} sounds.`;await loadLibrary()}catch(error){message.textContent=error.message}finally{e.target.disabled=false}};
+$('#generate').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,b=form.querySelector('button');b.disabled=true;message.textContent='Generating…';try{const f=form.elements;const obj={prompt:f.prompt.value,influence:Number(f.influence.value),takes:Number(f.takes.value),loop:f.loop.checked};if(f.seconds.value!=='')obj.seconds=Number(f.seconds.value);const result=await api('/api/sfx/generate',obj);$('#takes').replaceChildren();for(const path of result.files){const row=el('p',path+' ');row.append(playButton(path),button('Add to cue',()=>addSound(path)));$('#takes').append(row)}message.textContent=`Generated ${result.files.length} takes.`;await loadLibrary()}catch(error){message.textContent=error.message}finally{b.disabled=false}};
+setInterval(poll,5000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')poll()});globalThis.addEventListener('focus',poll);poll();
+</script></body></html>

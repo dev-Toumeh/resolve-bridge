@@ -1,0 +1,75 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Frames</title>
+<style>
+:root{font:16px system-ui;color-scheme:light dark;--bg:#fff;--fg:#171717;--card:#f2f3f5;--line:#bbb} @media(prefers-color-scheme:dark){:root{--bg:#17191c;--fg:#eee;--card:#25292e;--line:#50555b}} *{box-sizing:border-box}body{margin:auto;padding:1rem;max-width:900px;background:var(--bg);color:var(--fg)}h1{font-size:1.4rem}section{margin:1.5rem 0}.card, tr{background:var(--card)}.card{padding:1rem;border-radius:10px;margin:.7rem 0}.field{display:flex;gap:.5rem;align-items:center;margin:.6rem 0;flex-wrap:wrap}.field label{flex:1;min-width:180px}input,button{font:inherit;padding:.45rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}input[type=number]{width:8rem}button{cursor:pointer}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.4rem;border-bottom:1px solid var(--line)}td input{width:100%}.group{margin-top:1rem}small{opacity:.75}#history{padding-left:1.2rem}.tools{white-space:nowrap}
+.label-map{width:100%;display:block;background:#14171b;border-radius:8px;margin:1rem 0;touch-action:none}.city-box{cursor:grab;outline:none}.city-box:focus rect,.city-box.selected rect{stroke:#73c8ff;stroke-width:1}.label-controls{border-top:1px solid var(--line);padding:.5rem 0}.label-controls input[type=checkbox]{width:auto}.offset{font-variant-numeric:tabular-nums}</style><body><header id="shared-header"></header><script src="/header.js"></script><section><h2>Claude is asking</h2><div id="requests"></div><h3>History</h3><ul id="history"></ul></section><section><h2>All frames</h2><div id="frames"></div><button id="add">Add a row</button></section>
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function post(path,data){let r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let result=await r.json();if(!r.ok)alert(result.error||'Save failed');return result}
+const labelDrafts=new Map();
+let dragging=false;
+function draft(r){
+ if(!labelDrafts.has(r.id))labelDrafts.set(r.id,r.labels.map(l=>({offset_px:[...l.offset],...structuredClone(l.prefill),...(l.counter?{count_end:l.counter.end}:{})})));
+ return labelDrafts.get(r.id);
+}
+function labelCard(r){
+ const states=draft(r);
+ return `<article class="card" data-label-request="${r.id}"><b>${esc(r.title)}</b><small> · frame ${r.frame} · roll ${r.roll}°</small><svg class="label-map" role="group" aria-label="${r.labels.every(l=>l.counter)?'Drag the counter on the map':'Drag city labels on the map'}"></svg>${r.labels.map((l,i)=>{let d=states[i];if(l.counter)return `<div class="label-controls" data-city="${i}"><b dir="auto">${esc(l.text)}</b> <output class="offset"></output><button data-reset="${i}">Reset position</button><div class="field"><label>Count starts <input data-control="appear" type="number" step="1" required value="${d.appear}"></label><label>Count ends <input data-control="count-end" type="number" step="1" required value="${d.count_end}"></label><label><input data-control="fade-on" type="checkbox" ${d.fade.on?'checked':''}> Fade starts <input aria-label="Fade frame" data-control="fade-frame" type="number" step="1" ${d.fade.on?'required':'disabled'} value="${d.fade.frame??''}"></label></div></div>`;return `<div class="label-controls" data-city="${i}"><b dir="auto">${esc(l.text)}</b> <output class="offset"></output><button data-reset="${i}">Reset position</button><div class="field"><label>Appear <input data-control="appear" type="number" step="1" required value="${d.appear}"></label><label><input data-control="fade-on" type="checkbox" ${d.fade.on?'checked':''}> Fade <input aria-label="Fade frame" data-control="fade-frame" type="number" step="1" ${d.fade.on?'required':'disabled'} value="${d.fade.frame??''}"></label><label><input data-control="leader" type="checkbox" ${d.leader?'checked':''}> Leader line</label><label><input data-control="shadow" type="checkbox" ${d.shadow?'checked':''}> Shadow</label></div></div>`}).join('')}<small>Drag ${r.labels.every(l=>l.counter)?'the counter':'a box'}, or select it and use arrow keys (Shift = 10 px). Offsets: x right, y up.</small><div><button data-label-send="${r.id}">Send</button></div></article>`;
+}
+function initLabelCard(r){
+ const card=document.querySelector(`[data-label-request="${r.id}"]`),svg=card.querySelector('svg'),states=draft(r),c=r.crop;
+ const w=c.width*1000,h=c.height*1000,a=-r.roll*Math.PI/180;
+ svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+ const ns='http://www.w3.org/2000/svg';
+ function element(tag,attrs,parent=svg){let el=document.createElementNS(ns,tag);for(let [k,v] of Object.entries(attrs))el.setAttribute(k,v);parent.append(el);return el}
+ element('image',{href:`/api/labels/${r.id}/map.png`,width:w,height:h,preserveAspectRatio:'none'});
+ const geometry=r.labels.map((l,i)=>{
+  const dx=(l.station[0]-c.center[0])*1000,dy=(l.station[1]-c.center[1])*1000;
+  const x=w/2+Math.cos(a)*dx-Math.sin(a)*dy,y=h/2-(Math.sin(a)*dx+Math.cos(a)*dy),s=l.scale;
+  const shift=[0,1].map(j=>(l.shift?.pop_center?.[j]||0)+(l.shift?.box_translate?.[j]||0));
+  const line=element('line',{stroke:'white','stroke-width':2*s});
+  if(!l.counter){element('circle',{cx:x,cy:y,r:26*s,fill:'none',stroke:'white','stroke-width':3*s});
+  element('circle',{cx:x,cy:y,r:5*s,fill:'white'});}
+  const g=element('g',{class:'city-box',tabindex:0,role:'button','aria-label':`${l.text}: move ${l.counter?'counter':'label'}`});
+  const bw=l.box[0]*s,bh=l.box[1]*s;
+  element('rect',l.counter?{x:-bw/2,y:-bh/2,width:bw,height:bh,fill:'rgba(0,0,0,.25)',stroke:'white','stroke-width':2*s,'stroke-dasharray':`${8*s} ${5*s}`}:{x:-bw/2,y:-bh/2,width:bw,height:bh,rx:15*s,fill:'#666'},g);
+  const text=element('text',{'text-anchor':'middle','dominant-baseline':'central',direction:'rtl',fill:'white','font-family':'Arial, sans-serif','font-size':(l.counter?bh*.8/s:58)*s,'pointer-events':'none'},g);text.textContent=l.text;
+  function update(){
+   const d=states[i],bx=x+(d.offset_px[0]+shift[0])*s,by=y-(d.offset_px[1]+shift[1])*s;
+   g.setAttribute('transform',`translate(${bx} ${by})`);
+   g.style.filter=d.shadow?`drop-shadow(${6*s}px ${8*s}px ${6*s}px rgba(0,0,0,.45))`:'none';
+   // Closest point on the rectangular box boundary (including when the dot is inside).
+   let ex=Math.max(bx-bw/2,Math.min(bx+bw/2,x)),ey=Math.max(by-bh/2,Math.min(by+bh/2,y));
+   if(x>=bx-bw/2&&x<=bx+bw/2&&y>=by-bh/2&&y<=by+bh/2){let ds=[x-(bx-bw/2),bx+bw/2-x,y-(by-bh/2),by+bh/2-y],j=ds.indexOf(Math.min(...ds));if(j===0)ex=bx-bw/2;if(j===1)ex=bx+bw/2;if(j===2)ey=by-bh/2;if(j===3)ey=by+bh/2;}
+   for(let [k,v] of Object.entries({x1:x,y1:y,x2:ex,y2:ey,visibility:d.leader?'visible':'hidden'}))line.setAttribute(k,v);
+   card.querySelector(`[data-city="${i}"] .offset`).textContent=`offset ${d.offset_px.map(v=>v.toFixed(1)).join(', ')} px`;
+  }
+  function move(ox,oy){states[i].offset_px=[Math.max(-499.999,Math.min(499.999,ox)),Math.max(-299.999,Math.min(299.999,oy))];update()}
+  function point(e){let p=new DOMPoint(e.clientX,e.clientY);return p.matrixTransform(svg.getScreenCTM().inverse())}
+  let start;
+  g.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();g.focus();g.setPointerCapture(e.pointerId);dragging=true;start={p:point(e),offset:[...states[i].offset_px]}};
+  g.onpointermove=e=>{if(!start)return;let p=point(e);move(start.offset[0]+(p.x-start.p.x)/s,start.offset[1]-(p.y-start.p.y)/s)};
+  g.onpointerup=g.onpointercancel=g.onlostpointercapture=()=>{start=null;dragging=false};
+  g.onkeydown=e=>{const step=e.shiftKey?10:1,d=states[i].offset_px;let v={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,step],ArrowDown:[0,-step]}[e.key];if(v){e.preventDefault();move(d[0]+v[0],d[1]+v[1])}};
+  update();return {update,move};
+ });
+ card.oninput=e=>{
+  const row=e.target.closest('[data-city]');if(!row)return;let i=Number(row.dataset.city),d=states[i],key=e.target.dataset.control;
+  if(key==='appear')d.appear=e.target.value===''?null:Number(e.target.value);
+  if(key==='count-end')d.count_end=e.target.value===''?null:Number(e.target.value);
+  if(key==='fade-frame')d.fade.frame=e.target.value===''?null:Number(e.target.value);
+  if(key==='fade-on'){d.fade.on=e.target.checked;let input=row.querySelector('[data-control="fade-frame"]');input.disabled=!d.fade.on;input.required=d.fade.on;}
+  if(key==='leader'){d.leader=e.target.checked;geometry[i].update()}
+  if(key==='shadow'){d.shadow=e.target.checked;geometry[i].update()}
+ };
+ card.onclick=async e=>{
+  if(e.target.dataset.reset!==undefined){let i=Number(e.target.dataset.reset);geometry[i].move(...r.labels[i].offset)}
+  if(e.target.dataset.labelSend){for(let input of card.querySelectorAll('input'))if(!input.reportValidity())return;let values={};r.labels.forEach((l,i)=>{let d=structuredClone(states[i]);if(!d.fade.on)d.fade.frame=null;values[l.group]=d});let response=await post(`/api/requests/${r.id}/answer`,{values});if(!response.error){labelDrafts.delete(r.id);refresh(true)}}
+ };
+}
+let last='';async function refresh(force){let d=await (await fetch('/api/state')).json();globalThis.pageUpdated?.();let s=JSON.stringify(d);if(s===last||document.activeElement?.tagName==='INPUT'||dragging||document.activeElement?.classList?.contains('city-box'))return;last=s;let typed={};document.querySelectorAll('input[data-key]').forEach(i=>{if(i.value)typed[i.dataset.key]=i.value});setTimeout(()=>document.querySelectorAll('input[data-key]').forEach(i=>{if(typed[i.dataset.key])i.value=typed[i.dataset.key]}));let  open=d.requests.filter(x=>x.status==='open');$('#requests').innerHTML=open.map(r=>r.kind==='labels'?labelCard(r):`<article class="card"><b>${esc(r.title)}</b>${r.fields.map(f=>`<div class="field"><label dir="auto">${esc(f.label)}</label><input type="number" data-key="${esc(f.key)}" placeholder="${f.suggested??''}"><button data-suggest="${esc(f.key)}" data-value="${f.suggested??''}">Use suggested</button></div>`).join('')}<button data-send="${r.id}">Send</button></article>`).join('')||'<small>No open questions.</small>';open.filter(r=>r.kind==='labels').forEach(initLabelCard);$('#history').innerHTML=d.requests.filter(x=>x.status!=='open').slice().reverse().map(r=>`<li>${esc(r.title)} — ${esc(r.status)}</li>`).join('');
+let groups={};for(let row of d.frames){(groups[row.section||'Other']??=[]).push(row)}$('#frames').innerHTML=Object.keys(groups).sort((a,b)=>Math.min(...groups[a].map(r=>r.frame??1e9))-Math.min(...groups[b].map(r=>r.frame??1e9))).map(section=>`<div class="group"><h3>${esc(section)}</h3><table><thead><tr><th>What</th><th>Frame</th><th>Note</th><th></th></tr></thead><tbody>${groups[section].sort((a,b)=>(a.frame??Infinity)-(b.frame??Infinity)).map(r=>`<tr><td dir="auto">${esc(r.what)}</td><td><input type="number" data-frame="${esc(r.id)}" value="${r.frame??''}"></td><td dir="auto"><input data-note="${esc(r.id)}" value="${esc(r.note||'')}"></td><td><button data-delete="${esc(r.id)}">Delete</button></td></tr>`).join('')}</tbody></table></div>`).join('')}
+$('#requests').onclick=async e=>{if(e.target.dataset.suggest){let i=document.querySelector(`[data-key="${CSS.escape(e.target.dataset.suggest)}"]`);i.value=e.target.dataset.value}if(e.target.dataset.send){let card=e.target.closest('.card'),values={};card.querySelectorAll('[data-key]').forEach(i=>values[i.dataset.key]=i.value===''?null:Number(i.value));await post(`/api/requests/${e.target.dataset.send}/answer`,{values});refresh(true)}};
+$('#frames').addEventListener('change',async e=>{let id=e.target.dataset.frame||e.target.dataset.note;if(id){let frame=document.querySelector(`[data-frame="${CSS.escape(id)}"]`),note=document.querySelector(`[data-note="${CSS.escape(id)}"]`);await post('/api/frames',{id,frame:frame.value===''?null:Number(frame.value),note:note.value});refresh(true)}});
+$('#frames').onclick=async e=>{let id=e.target.dataset.delete;if(id&&confirm('Delete this frame?')){await post('/api/frames',{id,delete:true});refresh(true)}};
+$('#add').onclick=async()=>{let id=prompt('Frame id?');if(id)await post('/api/frames',{id,section:prompt('Section?')||'Other',what:prompt('What?')||'',frame:null,note:''});refresh(true)};refresh();setInterval(refresh,2000);
+</script></body></html>

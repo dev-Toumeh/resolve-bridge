@@ -1,0 +1,35 @@
+{
+ "lane": [
+  "Map_3D_Camera",
+  "Map_3D_Scene",
+  "Map_3D_Renderer",
+  "S4_China",
+  "MediaOut1"
+ ],
+ "stacks": {
+  "world": [
+   "Map_World_BG",
+   "Map_3D_World_BG",
+   "Map_3D_World_BG_Wrap"
+  ],
+  "borders": [
+   "Borders_"
+  ],
+  "paper": [
+   "Paper_",
+   "MediaIn2"
+  ],
+  "plates": [
+   "S4_Plates"
+  ],
+  "bases": [
+   "S1_Bases"
+  ],
+  "fleets": [
+   "S2_Fleets"
+  ],
+  "straits": [
+   "S2_Straits"
+  ]
+ }
+}

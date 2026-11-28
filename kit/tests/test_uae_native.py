@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import sys
+import re
 import subprocess
 
 import numpy as np
@@ -61,3 +62,26 @@ def test_virtual_framing_checks():
     assert report['route_screen_span_px'][0]<2160*.85
     assert abs(report['sau_width_screen_px_pinhole']-report['uae_width_screen_px_pinhole'])<1e-7
     assert abs(report['uae_width_screen_px_homography']/report['sau_width_screen_px_homography']-1)<.05
+
+
+def test_label_offset_puts_box_beside_the_dot():
+    bw,bh,gap,r=262.,104.5,8,u.RING_PX
+    for side,(sx,sy) in u.SIDES.items():
+        ox,oy=u.label_offset(side,gap,bw,bh)
+        # box edges, station at 0,0
+        x0,x1,y0,y1=ox-bw/2,ox+bw/2,oy-bh/2,oy+bh/2
+        near=np.array([np.clip(0,x0,x1),np.clip(0,y0,y1)])  # box point nearest the station
+        assert abs(np.linalg.norm(near)-(r+gap))<1e-9,side
+        assert np.sign(ox)==sx and np.sign(oy)==sy,side
+
+
+def test_clone_places_label_by_side():
+    options=CFG['country_overlays']['UAE']
+    template=(DATA/options['city_template']).read_text()
+    city=dict(next(c for c in CFG['cities'] if c.get('country')=='UAE'),placement={'side':'n','gap':8})
+    text,report=u.clone_city(template,city,np.array([1920,1280]),.95/1.3,'UAE_Etihad_Rail_Edge_1')
+    ox,oy=report['offset_canvas_px']
+    assert ox==0 and abs(oy-(104.5/2+u.RING_PX+8))<1e-6
+    assert abs(report['offset_world'][1]-oy*report['plane_scale']/1000)<1e-12
+    pivot=re.search(r'UAE_City_AlGhuwaifat_Pop = .*?Pivot = Input \{ Value = \{ ([\d.]+), ([\d.]+)',text,re.S)
+    assert abs(float(pivot[2])-(.5-oy/600))<1e-7

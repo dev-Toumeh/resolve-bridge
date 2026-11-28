@@ -1,4 +1,4 @@
-"""Serialization and guardrails for access to the single-slot Resolve mailbox."""
+"""Serialization and guardrails for access to the Resolve Studio request/response slot."""
 import fcntl
 import os
 import tempfile
@@ -7,8 +7,7 @@ from pathlib import Path
 
 LOCK_PATH = Path(os.environ.get("RESOLVE_BRIDGE_LOCK", Path(tempfile.gettempdir()) / "resolve-bridge.lock"))
 # Long Fusion builds (pasting groups, keying many splines) took 2-4 minutes live.
-TIMEOUTS = {"still": 90, "fusion_run": 300, "fusion_paste": 300, "set_keys": 120, "media_import": 120,
-            "render_start": 30, "default": 30}
+TIMEOUTS = {"still": 90, "fusion_run": 300, "fusion_paste": 300, "set_keys": 120, "default": 30}
 
 @contextmanager
 def bridge_lock():
