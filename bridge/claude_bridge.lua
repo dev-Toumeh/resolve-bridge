@@ -389,9 +389,11 @@ end
 local function findTimelineItem(args)
   local tl = timeline(args)
   local kind = args.type or "video"
-  if type(args.item) == "number" then
+  -- an index: a number, or "#<n>" (MCP sends strings) = n-th item on args.track (default 1); for duplicate names
+  local index = type(args.item) == "number" and args.item or tonumber(tostring(args.item):match("^#(%d+)$"))
+  if index then
     local items = safe(tl.GetItemListInTrack, tl, kind, args.track or 1) or {}
-    return items[args.item] or error("no item " .. args.item)
+    return items[index] or error("no item " .. tostring(args.item))
   end
   local matches, seen, inaccessible = {}, {}, {}
   local function walk(current, path, base, depth)
@@ -440,6 +442,21 @@ timelineItem = function(args)
 end
 
 local function compOf(args)
+  -- item = "tool:<Name>": the loaded comp that contains a tool with that name. Comps inside compound clips have no
+  -- name and no timeline item through the API (21.2), but once the user opens the compound (media pool double-click
+  -- or Open in Timeline) they are loaded: find them by a node only they have. Refuses 0 or several matches.
+  if type(args.item) == "string" and args.item:sub(1, 5) == "tool:" then
+    local want, matches, seen = args.item:sub(6), {}, {}
+    for _, comp in pairs(safe(fu.GetCompList, fu) or {}) do
+      if not seen[comp] then
+        seen[comp] = true
+        if safe(comp.FindTool, comp, want) then matches[#matches + 1] = comp end
+      end
+    end
+    if #matches == 0 then error("no loaded comp contains " .. want .. ": open its compound first (media pool double-click)") end
+    if #matches > 1 then error(#matches .. " loaded comps contain " .. want .. ": close the other copies or use a more specific tool name") end
+    return matches[1]
+  end
   if args.item == nil then
     local comp = safe(fu.GetCurrentComp, fu)
     return comp or error("no composition open: name a timeline item (args.item)")
@@ -474,7 +491,7 @@ function OPS.fusion_comps(args)
 end
 
 local function snapshotEnv()
-  return {project=project, timeline=timeline, timelineItem=timelineItem, safe=safe, fusion=fu}
+  return {project=project, timeline=timeline, timelineItem=timelineItem, compOf=compOf, safe=safe, fusion=fu}
 end
 function OPS.fusion_snapshot(args)
   return snapshots.snapshot(snapshotEnv(), args)
@@ -608,7 +625,9 @@ function OPS.fusion_paste(args)
     end
   end
   if #missing > 0 then
-    error("paste added nothing for: " .. table.concat(missing, ", ") .. "; another clip on a higher track may own the Fusion page (retry once)")
+    error("paste added nothing for: " .. table.concat(missing, ", ") .. "; most often a group is open in Fusion's node "
+      .. "editor (close it so the node editor shows the comp's top level, then paste again); else another clip on a "
+      .. "higher track owns the Fusion page")
   end
   return { pasted = true, tools = names }
 end
@@ -931,8 +950,14 @@ function OPS.fusion_run(args)
   comp:Lock()
   local ok, result = pcall(args.run, { comp = comp, fusion = fu, resolve = app, project = project(), timeline = safe(timeline, {}),
     item = item, args = args, set_keys = ctxSetKeys })
-  comp:Unlock()
-  comp:EndUndo(true)
+  -- A run that switches project (LoadProject) or replaces the comp (ImportFusionComp) leaves `comp` dead:
+  -- its methods are nil. The run itself worked, so don't report a false error (2026-12-02: "attempt to
+  -- call method 'Unlock' (a nil value)" twice on successful runs).
+  local alive = pcall(function() comp:Unlock() end)
+  if alive then pcall(function() comp:EndUndo(true) end) end
+  if not ok and not alive then
+    error(tostring(result) .. " (the comp was closed or replaced during the run: nothing to undo, check the comp)")
+  end
   if not ok then
     if marked and pcall(function() comp:Undo(1) end) then error(tostring(result) .. " (the run's partial changes were undone)") end
     error(tostring(result) .. " (WARNING: could not undo the run's partial changes: check the comp)")

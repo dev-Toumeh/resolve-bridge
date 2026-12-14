@@ -11,7 +11,7 @@ import claude_bridge_client as client
 
 def test_snapshot_module_offline(tmp_path):
     root = Path(__file__).resolve().parents[1]
-    result = subprocess.run(['luajit', str(root / 'tests/snapshots_fake.lua'), str(root / 'snapshots.lua'), str(tmp_path)], capture_output=True, text=True)
+    result = subprocess.run(['luajit', str(root / 'tests/snapshots_fake.lua'), str(root / 'snapshots.lua'), str(tmp_path), str(root / 'claude_bridge.lua')], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'Snapshot Lua checks passed' in result.stdout
 
@@ -91,3 +91,10 @@ def test_nested_fusion_run_target_is_snapshotted(transport):
     calls, _, _ = transport
     client.call('fusion_run', {'item': 'Wrong', 'args': {'item': 'Right', 'timeline': 'Named'}}, 1)
     assert calls[1][1]['item'] == 'Right' and calls[1][1]['timeline'] == 'Named'
+
+
+def test_tool_fusion_run_is_automatically_snapshotted(transport):
+    calls, _, _ = transport
+    answer = client.call('fusion_run', {'item': 'tool:S4_China'}, 1)
+    assert answer['ok'] and not answer.get('snapshot_warning')
+    assert calls[1] == ('fusion_snapshot', {'item': 'tool:S4_China', 'timeline': 'T', 'label': 'fusion_run'})

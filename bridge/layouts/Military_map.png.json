@@ -37,6 +37,15 @@
   ],
   "S1_FactoryLines": [
    "S1_FactoryLines"
+  ],
+  "S2F_CircleO": [
+   "S2F_CircleO"
+  ],
+  "S2F_CircleC": [
+   "S2F_CircleC"
+  ],
+  "S2F_Render": [
+   "S2F_Render"
   ]
  }
 }

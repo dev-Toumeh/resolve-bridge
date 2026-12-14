@@ -203,28 +203,114 @@ assert(request("fusion_set_positions", {item="main", positions={Map_Wide={0,0}}}
     assert result.returncode==0, result.stdout+result.stderr
 
 
-@pytest.mark.parametrize('refusal', ['tidy', 'value_error', 'postcheck'])
-def test_pasted_but_tidy_refused_reports_actual_changes(monkeypatch, tmp_path, refusal):
-    before = '{ Tools = { Old = Background { ViewInfo = OperatorInfo { Pos = { 0,0 } } } } }'
-    incoming = '{ Tools = { Added = Background { ViewInfo = OperatorInfo { Pos = { 0,0 } } } } }'
-    path = tmp_path/'export.comp'; path.write_text(before)
+def _fake_bridge(monkeypatch, tmp_path, after_paste):
+    """A fake bridge: export returns the current file; paste writes `after_paste`; records every call."""
+    path = tmp_path/'export.comp'
+    path.write_text('{ Tools = { Old = Background { ViewInfo = OperatorInfo { Pos = { 0,0 } } } } }')
+    calls = []
     def fake(op, args, timeout):
+        calls.append((op, args))
         if op == 'fusion_export': return {'ok': True, 'result': {'path': str(path)}}
         if op == 'fusion_paste':
-            path.write_text('{ Tools = { Old = Background {}, Added = Background {} } }')
+            path.write_text(after_paste)
             return {'ok': True, 'result': {'pasted': True, 'tools': ['Added']}}
-        assert op == 'fusion_run'
         return {'ok': True, 'result': {'ok': True}}
     monkeypatch.setattr(client, 'call', fake)
-    def retidy(*args):
-        if refusal == 'tidy': raise RuntimeError('tidy (nothing was moved) refused: stacked MediaOut1')
-        if refusal == 'value_error': raise ValueError('tidy refused: stacked MediaOut1')
-    monkeypatch.setattr(client, 'retidy', retidy)
-    if refusal == 'postcheck':
-        def faults(before, after, what): raise RuntimeError('paste refused: far Added')
-        monkeypatch.setattr(client, 'refuse_new_faults', faults)
-    with pytest.raises(RuntimeError, match='pasted, tidy refused:') as exc:
-        client.layout_call('fusion_place_paste', {'item': 'clip', 'settings': incoming, 'connect': ['Old.Input=Added']})
-    assert 'pasted: Added' in str(exc.value)
-    assert 'nothing was changed' not in str(exc.value)
-    assert 'stacked MediaOut1' in str(exc.value) if refusal != 'postcheck' else 'far Added' in str(exc.value)
+    monkeypatch.setattr(client, 'retidy', lambda *a, **k: pytest.fail('a paste must never re-tidy the whole comp'))
+    return calls
+
+
+INCOMING = '{ Tools = { Added = Background { ViewInfo = OperatorInfo { Pos = { 0,0 } } } } }'
+
+
+def test_paste_never_moves_existing_nodes(monkeypatch, tmp_path):
+    """2026-12-02: a paste re-tidied the whole comp and scrambled the map app's SAU stack."""
+    calls = _fake_bridge(monkeypatch, tmp_path, '{ Tools = { Old = Background { ViewInfo = OperatorInfo { Pos = { 0,0 } } }, '
+                         'Added = Background { ViewInfo = OperatorInfo { Pos = { 440,0 } } } } }')
+    client.layout_call('fusion_place_paste', {'item': 'clip', 'settings': INCOMING, 'connect': ['Old.Input=Added']})
+    for op, args in calls:
+        if op == 'fusion_set_positions':
+            assert set(args['positions']) <= {'Added'}
+
+
+def test_paste_refusal_says_existing_nodes_untouched(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path, '{ Tools = { Old = Background { ViewInfo = OperatorInfo { Pos = { 0,0 } } }, '
+                 'Added = Background { ViewInfo = OperatorInfo { Pos = { 440,0 } } } } }')
+    def faults(before, after, what): raise RuntimeError('paste refused: ... Undo it (Cmd+Z in Fusion) or run fusion_tidy. Problems: far Added')
+    monkeypatch.setattr(client, 'refuse_new_faults', faults)
+    with pytest.raises(RuntimeError, match='existing nodes untouched') as exc:
+        client.layout_call('fusion_place_paste', {'item': 'clip', 'settings': INCOMING, 'connect': ['Old.Input=Added']})
+    assert 'pasted: Added' in str(exc.value) and 'far Added' in str(exc.value)
+
+
+def test_paste_into_an_open_group_is_removed(monkeypatch, tmp_path):
+    """2026-12-02: ESP_Flag landed inside SAU_Border_Highlight_Group because that group was open in Fusion."""
+    calls = _fake_bridge(monkeypatch, tmp_path, '{ Tools = { Old = Background { ViewInfo = OperatorInfo { Pos = { 0,0 } } }, '
+                         'G = GroupOperator { ViewInfo = GroupInfo { Pos = { 0, 200 } }, Tools = ordered() { '
+                         'Added = Background { ViewInfo = OperatorInfo { Pos = { 0,0 } } } } } } }')
+    with pytest.raises(RuntimeError, match='inside group G'):
+        client.layout_call('fusion_place_paste', {'item': 'clip', 'settings': INCOMING, 'connect': ['Old.Input=Added']})
+    assert ('fusion_delete' in [op for op, _ in calls]) and not any(op == 'fusion_run' for op, _ in calls)
+
+
+def _group_setting(n, name="X_Big"):
+    inner = "\n".join(f'{name}_N{i} = Background {{ NameSet = true, Inputs = {{ }}, ViewInfo = OperatorInfo {{ Pos = {{ {i * 110}, 0 }} }}, }},'
+                      for i in range(n))
+    curve = f'{name}_N0Blend = BezierSpline {{ KeyFrames = {{ [0] = {{ 0 }}, [10] = {{ 1 }} }} }},'
+    return ('{ Tools = ordered() { ' + name + ' = GroupOperator { NameSet = true, Outputs = { }, '
+            'ViewInfo = GroupInfo { Pos = { 0, 0 } }, Tools = ordered() {\n' + inner + '\n' + curve + '\n} }, } }')
+
+
+def test_group_node_limit_rule_10(tmp_path, monkeypatch):
+    """More than 35 nodes in a group is refused with the reason (user, 2026-12-01: 131 nodes for a dotted line);
+    only a written big_group_reason lets it through, and that is logged."""
+    from bridge import layout
+    monkeypatch.setattr(layout, "BIG_GROUP_LOG", tmp_path / "big.log")
+    ok = layout.parse(_group_setting(35))
+    assert layout.group_sizes(ok)["X_Big"] == 35          # the curve doesn't count
+    assert layout.too_big_groups(ok) is None
+    big = layout.parse(_group_setting(36))
+    msg = layout.too_big_groups(big)
+    assert "X_Big has 36 nodes" in msg and "at most 35" in msg and "rule 10" in msg and "big_group_reason" in msg
+    assert layout.too_big_groups(big, reason="ok") == msg                  # not a reason
+    why = "imported client template, cannot be split without breaking its rig"
+    assert layout.too_big_groups(big, reason=why, item="clip") is None
+    assert why in (tmp_path / "big.log").read_text()
+
+
+def test_pasted_group_is_placed_next_to_what_its_inner_output_feeds():
+    """2026-12-02: Map_3D_Scene is wired to ESPF_Scene, inside the pasted group ESP_Flag; the group must land beside
+    the scene, not at the far right as if it connected to nothing."""
+    from bridge import layout
+    comp = layout.parse('{ Tools = ordered() { '
+        'Far = Background { ViewInfo = OperatorInfo { Pos = { 3520, 0 } } }, '
+        'Map_3D_Scene = Merge3D { Inputs = { SceneInput5 = Input { SourceOp = "ESPF_Scene", Source = "Output", }, }, '
+        'ViewInfo = OperatorInfo { Pos = { 2860, 100 } } }, '
+        'ESP_Flag = GroupOperator { ViewInfo = GroupInfo { Pos = { 3685, 16 } }, Tools = ordered() { '
+        'ESPF_Scene = Merge3D { ViewInfo = OperatorInfo { Pos = { 0, 0 } } } } } } }')
+    new = {'ESP_Flag': comp['ESP_Flag']}
+    stationary = {n: t for n, t in comp.items() if n != 'ESP_Flag'}
+    x, y = layout.place_new(stationary, new)['ESP_Flag']
+    assert x < 2860 and abs(x - 2860) <= layout.FAR_TOP and abs(y - 100) < layout.NODE_H
+
+
+def test_country_stack_groups_may_exceed_rule_10():
+    """user, 2026-12-02: a map-app country group (ESP_Flag, SYR_Flag, USA_Flag) is allowed past 35 nodes, with the
+    groups inside it; any other big group is still refused."""
+    from bridge import layout
+    big = layout.parse(_group_setting(48, name="ESP_Flag"))
+    assert layout.too_big_groups(big) is None
+    assert layout.is_country_group("ESP_Flag", big) and layout.is_country_group("ESP_Flag_N3", big)
+    assert layout.too_big_groups(layout.parse(_group_setting(48, name="X_Big"))) is not None
+    assert not layout.is_country_group("ESP_Flags", {}) and not layout.is_country_group("X_ESP_Flag", {})
+
+
+def test_fusion_run_args_alias_and_reserved_keys():
+    """2026-12-02: `args.x` failed ("attempt to index global 'args'") and args={"comp": ...} silently chose the comp."""
+    assert "local args = ctx.args" in client.as_function("return args.x")
+    client.check_run_args({"path": "/x.comp", "d": 110})
+    for bad in ({"comp": "/x.comp"}, {"item": "clip"}, {"timeline": "t"}):
+        with pytest.raises(ValueError, match="reserved"):
+            client.check_run_args(bad)
+    with pytest.raises(ValueError, match="reserved"):
+        client.call("fusion_run", {"run": "return 1", "item": "clip", "args": {"comp": "/x.comp"}}, 5)

@@ -1,0 +1,58 @@
+{
+ "lane": [
+  "Map_3D_Camera",
+  "Map_3D_Scene",
+  "Map_3D_Renderer",
+  "MediaOut1"
+ ],
+ "stacks": {
+  "world": [
+   "Map_World_BG",
+   "Map_3D_World_BG"
+  ],
+  "borders": [
+   "Borders_"
+  ],
+  "paper": [
+   "Paper_",
+   "MediaIn2"
+  ],
+  "detail": [
+   "Map_USA_Detail_Image",
+   "Map_3D_USA_Detail"
+  ],
+  "e2": [
+   "E2_Importer"
+  ],
+  "E2_TagC": [
+   "E2_TagC"
+  ],
+  "E2_TagC_Over": [
+   "E2_TagC_Over"
+  ],
+  "SAU_Flag": [
+   "SAU_Flag"
+  ],
+  "IRQ_Flag": [
+   "IRQ_Flag"
+  ],
+  "IRN_Flag": [
+   "IRN_Flag"
+  ],
+  "KWT_Flag": [
+   "KWT_Flag"
+  ],
+  "QAT_Flag": [
+   "QAT_Flag"
+  ],
+  "E2_Fleet_Hormuz": [
+   "E2_Fleet_Hormuz"
+  ],
+  "E2_Fleet_Malacca": [
+   "E2_Fleet_Malacca"
+  ],
+  "USA_Flag": [
+   "USA_Flag"
+  ]
+ }
+}

@@ -172,5 +172,5 @@ def test_new_tools_and_pack_description(monkeypatch):
     monkeypatch.setattr(server, '_call', lambda op, args: (op,args))
     assert server.timeline_use(name='Test') == ('timeline_use', {'name':'Test'})
     assert server.keys(item='Inner', prefix='S1_') == ('keys', {'item':'Inner','prefix':'S1_'})
-    assert 'end - test' in server.DOCS['pack_section']
+    assert 'Timeline 1 or a test copy' in server.DOCS['pack_section']
     assert '- pack test' not in server.DOCS['pack_section']

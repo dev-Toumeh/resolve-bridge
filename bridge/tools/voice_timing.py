@@ -8,7 +8,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-FPS = 24
 MODEL = Path.home() / "tools/whisper/models/ggml-small.bin"
 
 
@@ -60,12 +59,13 @@ def matching_clips(clips, audio):
             Path(clip["file"]).expanduser().resolve() == source]
 
 
-def map_words(words, clips, audio):
+def map_words(words, clips, audio, fps):
+    """fps = the timeline's frame rate (clip source frames are counted at that rate)."""
     clips = matching_clips(clips, audio)
     mapped = []
     for word in words:
         for clip in clips:
-            ss, se = clip["sourceStart"] / FPS, clip["sourceEnd"] / FPS
+            ss, se = clip["sourceStart"] / fps, clip["sourceEnd"] / fps
             lo, hi = max(word["start"], ss), min(word["end"], se)
             if hi < lo or (hi == lo and word["end"] != word["start"]):
                 continue
@@ -74,8 +74,8 @@ def map_words(words, clips, audio):
             if source_duration <= 0:
                 continue
             scale = timeline_duration / source_duration
-            start_frame = clip["start"] + round((lo * FPS - clip["sourceStart"]) * scale)
-            end_frame = clip["start"] + round((hi * FPS - clip["sourceStart"]) * scale)
+            start_frame = clip["start"] + round((lo * fps - clip["sourceStart"]) * scale)
+            end_frame = clip["start"] + round((hi * fps - clip["sourceStart"]) * scale)
             mapped.append({"word": word["word"], "start_frame": int(start_frame), "end_frame": int(end_frame)})
     return mapped
 
@@ -92,6 +92,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("audio", type=Path)
     p.add_argument("clips", type=Path, help="JSON list of timeline clip objects")
+    p.add_argument("--fps", type=float, required=True, help="timeline frame rate, from the bridge info op (e.g. 24, 60)")
     p.add_argument("--out", type=Path, help="Output folder (default: audio file folder)")
     p.add_argument("--json", type=Path)
     p.add_argument("--csv", type=Path)
@@ -106,7 +107,7 @@ def main():
     clips = matching_clips(clips, a.audio)
     if not clips:
         p.error("no clips have a source file matching the audio path (clips JSON needs the file field)")
-    result = map_words(transcribe(a.audio, a.model, a.whisper), clips, a.audio)
+    result = map_words(transcribe(a.audio, a.model, a.whisper), clips, a.audio, a.fps)
     a.json.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     with a.csv.open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=["word", "start_frame", "end_frame"]); w.writeheader(); w.writerows(result)

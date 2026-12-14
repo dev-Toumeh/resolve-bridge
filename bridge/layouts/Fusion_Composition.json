@@ -1,0 +1,134 @@
+{
+ "lane": [
+  "Map_3D_Camera",
+  "Map_3D_Scene",
+  "Map_3D_Renderer",
+  "X_ScreenMerge",
+  "E_ScreenMerge2",
+  "MediaOut1"
+ ],
+ "stacks": {
+  "world": [
+   "Map_World_BG",
+   "Map_3D_World_BG"
+  ],
+  "borders": [
+   "Borders_"
+  ],
+  "paper": [
+   "Paper_",
+   "MediaIn2"
+  ],
+  "char_a": [
+   "E_Char_A"
+  ],
+  "char_b": [
+   "E_Char_B"
+  ],
+  "mb_a": [
+   "E_MB_A"
+  ],
+  "mb_b": [
+   "E_MB_B"
+  ],
+  "char_c": [
+   "E_Char_C"
+  ],
+  "mb_c": [
+   "E_MB_C"
+  ],
+  "Map_3D_World_BG_Wrap": [
+   "Map_3D_World_BG_Wrap"
+  ],
+  "Map_3D_Camera": [
+   "Map_3D_Camera"
+  ],
+  "Map_3D_Scene": [
+   "Map_3D_Scene"
+  ],
+  "Map_3D_Renderer": [
+   "Map_3D_Renderer"
+  ],
+  "P_Pill": [
+   "P_Pill"
+  ],
+  "P_Char": [
+   "P_Char"
+  ],
+  "P_Out": [
+   "P_Out"
+  ],
+  "P_LD": [
+   "P_LD"
+  ],
+  "P_MB": [
+   "P_MB"
+  ],
+  "P_SFMerge": [
+   "P_SFMerge"
+  ],
+  "P_SF": [
+   "P_SF"
+  ],
+  "P_PillLong": [
+   "P_PillLong"
+  ],
+  "D_V1": [
+   "D_V1"
+  ],
+  "D_V2": [
+   "D_V2"
+  ],
+  "D_V3": [
+   "D_V3"
+  ],
+  "D_V4": [
+   "D_V4"
+  ],
+  "D_OldLong": [
+   "D_OldLong"
+  ],
+  "D_NewLong": [
+   "D_NewLong"
+  ],
+  "D_OldShort": [
+   "D_OldShort"
+  ],
+  "D_NewShort": [
+   "D_NewShort"
+  ],
+  "Probe_BG": [
+   "Probe_BG"
+  ],
+  "Probe_A": [
+   "Probe_A"
+  ],
+  "Probe_B": [
+   "Probe_B"
+  ],
+  "Probe_C": [
+   "Probe_C"
+  ],
+  "Probe_M1": [
+   "Probe_M1"
+  ],
+  "Probe_M2": [
+   "Probe_M2"
+  ],
+  "Probe_M3": [
+   "Probe_M3"
+  ],
+  "X_Dots": [
+   "X_Dots"
+  ],
+  "X_DotsMap": [
+   "X_DotsMap"
+  ],
+  "X_DotsScreen": [
+   "X_DotsScreen"
+  ],
+  "X_Drop": [
+   "X_Drop"
+  ]
+ }
+}

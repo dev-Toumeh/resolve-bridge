@@ -116,9 +116,9 @@ SPECS = {
 "sample": {"tool":str,"input_id":str,"start":int,"end":int,"step":int,"item":str}, "links": {"tool":str,"item":str},
 "fusion_export": {"item":str,"comp":int,"name":str,"type":str,"track":int,"timeline":str},
 "fusion_run": {"run":str,"args":dict,"item":str,"comp":str,"label":str,"type":str,"track":int,"timeline":str},
-"fusion_place_paste": {"item":str,"settings":str,"label":str,"connect":list},
+"fusion_place_paste": {"item":str,"settings":str,"label":str,"connect":list,"big_group_reason":str},
 "fusion_tidy": {"item":str,"names":list,"prefix":str,"lane":list,"stacks":dict},
-"fusion_stack": {"item":str,"merge":str,"group":bool,"name":str},
+"fusion_stack": {"item":str,"merge":str,"group":bool,"name":str,"big_group_reason":str},
 "timeline_focus": {"keep":list},
 "timeline_unfocus": {},
 "pack_section": {"timeline":str,"start":int,"end":int,"name":str,"handles":int,"brief":bool},
@@ -133,11 +133,11 @@ SPECS = {
 DOCS = {
 "timeline_use": "Make the named timeline current; return previous/current names; error if missing.",
 "keys": "Read animated inputs for tool name prefix: frame/value pairs; at most 200 inputs and 2000 keys; truncated flag.",
-"pack_section": "Pack all contained video in absolute [start, end) frames into one compound; leave audio on the main timeline. brief=true returns status, warnings, frame comparisons, verified and manifest only. Handles default 20; missing source handles use held PNGs imported into pack handles. Mixed clip on/off states refuse before editing. Refuses crossing clips/transitions and generators without media (pack by hand). Preserves properties, fades, enabled states and unchanged Fusion comps, compares three before/after PNGs, and restores the current timeline on errors. Restricted to test timelines whose names end - test.",
+"pack_section": "Pack all contained video in absolute [start, end) frames into one compound; leave audio on the main timeline. brief=true returns status, warnings, frame comparisons, verified and manifest only. Handles default 20; missing source handles use held PNGs imported into pack handles. Mixed clip on/off states refuse before editing. Refuses crossing clips/transitions and generators without media (pack by hand). Preserves properties, fades, enabled states and unchanged Fusion comps, compares three before/after PNGs, and restores the current timeline on errors. The timeline must be named (Timeline 1 or a test copy).",
 "timeline_focus": "Edit page: switch off every other video clip so Resolve processes only the sections in keep (clip names); remembers what it switched off. Run timeline_unfocus before the user plays the whole video or exports.",
 "timeline_unfocus": "Edit page: switch back on exactly the clips timeline_focus switched off.",
-"fusion_stack": "Name a merge: lays out it and every node that feeds it (no crossings, port order, never wide). group=true packs them into one group: merge = output, a group input per outside wire, panel fitted. One undo step.",
-"fusion_place_paste": "Use this to add Fusion nodes; connect=[\"Map_3D_Scene.SceneInput16=MyGroup\"] wires them while pasting, then the comp is re-arranged by its saved layout plan. native creation in fusion_run is blocked. Paste settings with compact collision-free placement and fitted groups, one undo step. Refuses existing tool names; external links need manual verification.",
+"fusion_stack": "Name a merge: lays out it and every node that feeds it (no crossings, port order, never wide). group=true packs them into one group: merge = output, a group input per outside wire, panel fitted. One undo step. group=true with more than 35 nodes is refused unless big_group_reason explains why (logged).",
+"fusion_place_paste": "Use this to add Fusion nodes; connect=[\"Map_3D_Scene.SceneInput16=MyGroup\"] wires them while pasting, then the comp is re-arranged by its saved layout plan. native creation in fusion_run is blocked. Paste settings with compact collision-free placement and fitted groups, one undo step. Refuses existing tool names; external links need manual verification. Refuses a group with more than 35 nodes (rule 10) unless big_group_reason explains why there is no other way (logged).",
 "fusion_tidy": "Tidy selected top-level names or prefix, one undo step; optional lane and stacks. Existing group internals/ports require manual group_text re-paste and reconnect.",
 "ping": "Check the Resolve bridge.",
 "info": "Resolve, project, timeline, size and fps.",
@@ -180,8 +180,7 @@ def register(name, fields):
     def impl(**kwargs):
         a={k:v for k,v in kwargs.items() if v is not None}
         if name == "fusion_run":
-            extra = a.pop("args", {})
-            if not isinstance(extra, dict): raise ValueError("fusion_run args must be a dict")
+            extra = bridge.check_run_args(a.pop("args", {}))
             a.update(extra)
             a["args"] = extra  # old scripts may still read ctx.args.args
         if name == "fusion_run":

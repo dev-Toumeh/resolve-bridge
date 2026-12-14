@@ -210,3 +210,64 @@ def test_still_rejects_invalid_export_options(args, monkeypatch):
     monkeypatch.setattr(client, 'direct_call', lambda *a: pytest.fail('invalid request reached Studio'))
     with pytest.raises(ValueError):
         client.call('still', args, 1, quiet=True)
+
+
+# 2026-12-02 crash: Output:GetValue on a graph with broken Loaders (Codex water rig)
+@pytest.mark.parametrize("code", [
+    "local o=t:FindMainOutput(1); local img=o:GetValue(0)",          # the exact crashing call
+    "return comp.Map.Output:GetValue(12)",
+    "local img = t:FindMainOutput(1):GetValue(5)",
+    "local out = tool:FindOutput('Output'); return out:GetValue(3)",
+    "t.Output:GetValue(1):Save('/tmp/x.png')",
+])
+def test_image_output_reads_blocked(code):
+    with pytest.raises(ValueError, match="image output"):
+        client.guard_image_reads("fusion_run", {"run": code})
+
+
+@pytest.mark.parametrize("code", [
+    "m.Foreground:ConnectTo(w:FindMainOutput(1))",                    # wiring stays allowed
+    "local p = r:FindOutput('Position'); return p:GetValue(8)",      # number outputs stay allowed
+    "return comp.T.Size:GetValue(12)",                               # input values stay allowed
+])
+def test_value_reads_allowed(code):
+    client.guard_image_reads("fusion_run", {"run": code})
+
+
+def test_image_guard_reads_lua_files(tmp_path):
+    f = tmp_path / "x.lua"; f.write_text("local o=t:FindMainOutput(1)\nreturn o:GetValue(0)")
+    for run in ("@lua:" + str(f), str(f)):
+        with pytest.raises(ValueError, match="image output"):
+            client.guard_image_reads("fusion_run", {"run": run})
+
+
+def loader_setting(path):
+    return 'L = Loader { Clips = { Clip { ID = "Clip1", Filename = "%s", StartFrame = -1, }, }, }' % path
+
+
+def test_loader_files(tmp_path):
+    still = tmp_path / "Basins_b7d363b71735.png"; still.write_bytes(b"x")
+    good = tmp_path / "Basins_still.png"; good.write_bytes(b"x")
+    for i in (1, 2, 3):
+        (tmp_path / f"render_{i:04d}.exr").write_bytes(b"x")
+    assert "frame number" in client.bad_loader_files(loader_setting(still))[0]
+    assert "missing" in client.bad_loader_files(loader_setting(tmp_path / "gone.png"))[0]
+    assert client.bad_loader_files(loader_setting(good)) == []
+    assert "relative" in client.bad_loader_files(loader_setting("media/Water_Plate_still.png"))[0]
+    assert client.bad_loader_files(loader_setting(tmp_path / "render_0001.exr")) == []   # a real sequence
+
+
+def test_loader_guard_on_paste_and_import(tmp_path):
+    still = tmp_path / "Lake1_Data1_1a77b0ea8b93.png"; still.write_bytes(b"x")
+    with pytest.raises(ValueError, match="nothing was changed"):
+        client.guard_loader_files("fusion_place_paste", {"item": "X", "settings": loader_setting(still)})
+    comp = tmp_path / "Test.comp"; comp.write_text(loader_setting(still))
+    with pytest.raises(ValueError, match="frame number"):
+        client.guard_loader_files("fusion_run", {"run": "x", "args": {"path": str(comp)}})
+    client.guard_loader_files("fusion_run", {"run": "x", "args": {"path": str(tmp_path / "none.comp")}})
+
+
+def test_call_runs_new_guards(tmp_path, monkeypatch):
+    monkeypatch.setattr(client, "SNAPS", tmp_path)
+    with pytest.raises(ValueError, match="image output"):
+        client.call("fusion_run", {"run": "local o=t:FindMainOutput(1); return o:GetValue(0)"}, 1)

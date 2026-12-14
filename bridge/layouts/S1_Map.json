@@ -1,0 +1,134 @@
+{
+ "lane": [
+  "Map_3D_Camera",
+  "Map_3D_Scene",
+  "Map_3D_Renderer",
+  "MediaOut1"
+ ],
+ "stacks": {
+  "Map": [
+   "Map_Wide",
+   "Map_3D_Satellite",
+   "Map_Detail",
+   "Map_3D_Detail"
+  ],
+  "Egypt": [
+   "EGY_Flag_Loader",
+   "EGY_Canvas",
+   "EGY_Entire_Optional_Group",
+   "EGY_Local",
+   "EGY_Render",
+   "EGY_Flag_Masked_On_Working_Canvas",
+   "EGY_Flag_Border_Geometry",
+   "EGY_Flag_Border_Local",
+   "EGY_Flag_Border_Render",
+   "EGY_Flag_With_Border",
+   "EGY_Flag_Color_Flag",
+   "EGY_Enabled",
+   "EGY_Border_Highlight_Group",
+   "EGY_Local_Elements_MultiMerge",
+   "EGY_Flag_FadeGain",
+   "EGY_Flag_Fade",
+   "EGY_Plane"
+  ],
+  "Sudan": [
+   "SDN_Entire_Optional_Group",
+   "SDN_Local",
+   "SDN_Render",
+   "SDN_Flag_Loader",
+   "SDN_Canvas",
+   "SDN_Flag_Masked_On_Working_Canvas",
+   "SDN_Flag_Border_Geometry",
+   "SDN_Flag_Border_Local",
+   "SDN_Flag_Border_Render",
+   "SDN_Flag_With_Border",
+   "SDN_Flag_Color_Flag",
+   "SDN_Enabled",
+   "SDN_Local_Elements_MultiMerge",
+   "SDN_Flag_Fade",
+   "SDN_Plane"
+  ],
+  "SudanHL": [
+   "SDN_Border_Highlight_Group"
+  ],
+  "Lakes": [
+   "S1_LakesAll_Ld",
+   "S1_LakesAll_ShrinkAmount",
+   "S1_LakesAll_Shrink",
+   "S1_LakesAll_Soft",
+   "S1_LakesAll_Water",
+   "S1_LakesAll_Clear",
+   "S1_LakesAll_FadeBlend",
+   "S1_LakesAll_Fade",
+   "S1_LakesAll_Plane"
+  ],
+  "Lake98": [
+   "S1_Lake98_Ld",
+   "S1_Lake98_ShrinkAmount",
+   "S1_Lake98_Shrink",
+   "S1_Lake98_Soft",
+   "S1_Lake98_Water",
+   "S1_Lake98_Clear",
+   "S1_Lake98_FadeBlend",
+   "S1_Lake98_Fade",
+   "S1_Lake98_Plane"
+  ],
+  "Canal": [
+   "S1_Canal_PathLength",
+   "S1_Canal_Path",
+   "S1_Canal_Water",
+   "S1_Canal_Plane"
+  ],
+  "Labels": [
+   "S1_LblNasser",
+   "S1_LblToshka",
+   "S1_Lbl1998",
+   "S1_LblSpill"
+  ],
+  "S1_Nasser_Ld": [
+   "S1_Nasser_Ld"
+  ],
+  "S1_Nasser_Shrink": [
+   "S1_Nasser_Shrink"
+  ],
+  "S1_Nasser_Soft": [
+   "S1_Nasser_Soft"
+  ],
+  "S1_Nasser_Water": [
+   "S1_Nasser_Water"
+  ],
+  "S1_Nasser_Clear": [
+   "S1_Nasser_Clear"
+  ],
+  "S1_Nasser_Fade": [
+   "S1_Nasser_Fade"
+  ],
+  "S1_Nasser_Plane": [
+   "S1_Nasser_Plane"
+  ],
+  "S1_Lbl178": [
+   "S1_Lbl178"
+  ],
+  "Map_Far_Ld": [
+   "Map_Far_Ld"
+  ],
+  "Map_Far_Plane": [
+   "Map_Far_Plane"
+  ],
+  "S1_Water_Merge3D": [
+   "S1_Water_Merge3D"
+  ],
+  "S1_Labels_Merge3D": [
+   "S1_Labels_Merge3D"
+  ],
+  "S1_Water": [
+   "S1_Water"
+  ],
+  "S1_Labels": [
+   "S1_Labels"
+  ],
+  "S1_Base": [
+   "S1_Base"
+  ]
+ }
+}

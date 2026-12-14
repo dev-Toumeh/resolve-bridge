@@ -1,4 +1,5 @@
 """Pure Python Fusion flow layout. Coordinates are file units (110 x 33 per node)."""
+from pathlib import Path
 import math
 import re
 import sys
@@ -88,6 +89,60 @@ def parse(text):
 
 FAR_TOP = 4.5 * NODE_W   # top-level nodes and sections sit within 4 node widths (sideways) of what they connect to
 FAR_ROWS = 20 * NODE_H   # ... and within 20 rows up or down
+
+
+MAX_GROUP_NODES = 35    # nodes inside one group, nested groups included, animation curves not (user, 2026-12-01:
+                        # a dotted line came as 131 + 146 nodes in two groups; "more than 35 is unacceptable").
+                        # Over it only with big_group_reason: a written reason why there is no other way (logged).
+MIN_REASON = 20         # characters: a real sentence, not "ok"
+BIG_GROUP_LOG = Path(__file__).resolve().parent / "big_groups.log"
+
+
+def group_sizes(comp):
+    """{group: number of nodes inside it at any depth}; curves and modifiers (no position) don't count."""
+    out = {n: 0 for n, t in comp.items() if "group" in t}
+    for n, t in comp.items():
+        if "pos" not in t:
+            continue
+        p = t.get("parent")
+        while p is not None and p in out:
+            out[p] += 1
+            p = comp[p].get("parent")
+    return out
+
+
+COUNTRY_GROUP = re.compile(r"^(?:[A-Z]{3}|EU)_Flag$")   # a country stack from the map app (ESP_Flag, SYR_Flag, USA_Flag)
+
+
+def is_country_group(name, comp):
+    """A map-app country stack, or a group inside one: exempt from rule 10. A country's shapes grow with its islands
+    (Spain 48 nodes), and its stack must match the export (user, 2026-12-02: "when this group has this pattern then it
+    should be allowed")."""
+    seen = set()
+    while name and name not in seen:
+        if COUNTRY_GROUP.match(name):
+            return True
+        seen.add(name); name = comp.get(name, {}).get("parent")
+    return False
+
+
+def too_big_groups(comp, limit=MAX_GROUP_NODES, reason=None, what="paste", item=""):
+    """Rule 10 (layout-rules.md). Returns None when every group fits, or when the caller gave a real reason
+    (`big_group_reason`): then the override is logged to bridge/big_groups.log. Otherwise returns the refusal."""
+    big = sorted(((c, g) for g, c in group_sizes(comp).items() if c > limit and not is_country_group(g, comp)), reverse=True)
+    if not big:
+        return None
+    names = ", ".join(f"{g} has {c} nodes" for c, g in big)
+    if reason and len(reason.strip()) >= MIN_REASON:
+        import datetime
+        with open(BIG_GROUP_LOG, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M} {what} {item}: {names} | reason: {reason.strip()}\n")
+        return None
+    return (f"{what} refused: {names}; a group may hold at most {limit} nodes (skills/resolve-bridge/references/"
+            f"layout-rules.md, rule 10). Nothing was changed. A group that big is slow to play and impossible to read: "
+            f"build the element with fewer nodes (use a node's own features, e.g. Text+ shading for a shadow instead of "
+            f"a chain of nodes; fewer, bigger pieces), or make it two separate elements. Only when there is truly no "
+            f"other way: pass big_group_reason=\"<why, at least {MIN_REASON} characters>\" (it is logged).")
 
 
 def check(comp, prefix="", far=3 * NODE_W):
@@ -425,7 +480,14 @@ def place_new(comp, new_nodes):
     if not pos:
         return {}
     existing = {n:t for n,t in comp.items() if t['parent'] is None and 'pos' in t}
-    all_edges = edges(dict(comp, **new_nodes))
+    everything = dict(comp, **new_nodes)
+    def top_of(n):   # a wire from/to a node inside a group counts as the group's (2026-12-02: ESP_Flag's output is
+        seen = set()  # its inner ESPF_Scene, so the pasted group was placed as if connected to nothing)
+        while everything.get(n, {}).get('parent') and n not in seen:
+            seen.add(n); n = everything[n]['parent']
+        return n
+    all_edges = {(top_of(s), top_of(d)) for s, d in edges(everything)}
+    all_edges |= {(top_of(s), top_of(d)) for d, t in everything.items() for s in t.get('links', ()) if s in everything}
     consumers = sorted({d for s,d in all_edges if s in new_nodes and d in existing})
     sources = sorted({s for s,d in all_edges if d in new_nodes and s in existing})
     b = bounds(new_nodes, pos)
@@ -525,24 +587,31 @@ def rewrite_positions(text, positions):
     return text
 
 
-def group_text(comp_text, group, outside_inputs=None, mirror=False, flip=False):
+def group_text(comp_text, group, outside_inputs=None, mirror=False, flip=False, *, preserve_positions=False):
     """Return a setting containing one rebuilt group; preserve all existing wires.
 
     outside_inputs is an optional iterable of (inner node, input ID, outside source).
     Incoming wires are also discovered automatically. InstanceInputs publish the
     existing wire; its SourceOp and output ID remain untouched on the inner node.
+    Preserve positions to fit the panel around an existing layout.
     """
     comp = parse(comp_text); g = comp[group]
     start,end = g['span']; block = comp_text[start:end].lstrip(' \t\r\n,')
     text = '{ Tools = ordered() { '+block+' } }'
     inner = {n:t for n,t in comp.items() if t['parent']==group and 'pos' in t}
-    entry = {n for n,t in inner.items() for i,s in t['inputs'] if (s not in comp or comp[s]['parent']!=group) and s!=group}
-    pos = layer(inner,edges(comp),entries=entry)
+    if preserve_positions:
+        inside = {n for n, t in comp.items() if start <= t['span'][0] < end}
+        pos = {n: t['pos'] for n, t in inner.items()}
+    else:
+        inside = {n for n, t in comp.items() if t['parent'] == group} | {group}
+        entry = {n for n,t in inner.items() for _,s in t['inputs'] if s not in inside}
+        pos = layer(inner,edges(comp),entries=entry)
     if mirror:   # flows right-to-left: the output node faces something on its left
         pos = {n:(-x,y) for n,(x,y) in pos.items()}
     if flip:     # flows bottom-to-top: the output node faces something above it
         pos = {n:(x,-y) for n,(x,y) in pos.items()}
-    text = rewrite_positions(text,pos)
+    if not preserve_positions or mirror or flip:
+        text = rewrite_positions(text,pos)
     b = bounds(inner,pos) if pos else (-NODE_W/2,-NODE_H/2,NODE_W/2,NODE_H/2)
     (w,h,l_in,t_in),(ox,oy) = group_view_for([b])
     current = parse(text); gt = current[group]; a,z = gt['body_start'],gt['span'][1]
@@ -558,7 +627,7 @@ def group_text(comp_text, group, outside_inputs=None, mirror=False, flip=False):
         body = body[:view.start()]+v+body[ve:]
     else:
         body = body[:-1]+', '+v+' }'
-    incoming = {(n,i) for n,t in inner.items() for i,s in t['inputs'] if (s not in comp or comp[s]['parent']!=group) and s!=group}
+    incoming = {(n,i) for n,t in inner.items() for i,s in t['inputs'] if s not in inside}
     incoming.update((n,i) for n,i,_ in outside_inputs or [])
     missing = sorted(incoming-g['published'])
     # Only the group's own Inputs table, outside Tools, is eligible.

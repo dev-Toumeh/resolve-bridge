@@ -232,11 +232,27 @@ def open_page(app, name: str) -> None:
 
 def as_function(code: str) -> str:
     """fusion_run needs one `function(ctx) ... end`. Plain statements are wrapped in one,
-    with `comp` set to the target comp, instead of failing."""
+    with `comp` set to the target comp and `args` to the extra values (2026-12-02: Claude and Codex both
+    wrote `args.x` and got "attempt to index global 'args'"), instead of failing."""
     body = "\n".join(l for l in code.splitlines() if not l.lstrip().startswith("--")).strip()
     if body.startswith("function"):
         return code
-    return "function(ctx)\nlocal comp = ctx.comp\n" + code + "\nend"
+    return "function(ctx)\nlocal comp = ctx.comp\nlocal args = ctx.args\n" + code + "\nend"
+
+
+RUN_RESERVED = {"run", "item", "comp", "label", "type", "track", "timeline", "allow_native"}
+
+
+def check_run_args(extra):
+    """fusion_run's extra values are merged into the call's own arguments, so a key like `comp` silently picked
+    the comp (2026-12-02: args={"comp": "<file>.comp"} gave "timeline item has no composition <file>")."""
+    if not isinstance(extra, dict):
+        raise ValueError("fusion_run args must be a dict")
+    clash = sorted(set(extra) & RUN_RESERVED)
+    if clash:
+        raise ValueError(f"fusion_run args: {', '.join(clash)} is reserved for fusion_run itself (it selects the "
+                         f"comp/clip/timeline); rename it, e.g. 'path' instead of 'comp'")
+    return extra
 
 
 def guard_native_changes(op, args):
@@ -263,15 +279,86 @@ def guard_native_changes(op, args):
                              "fusion_tidy / fusion_stack (rules: skills/resolve-bridge/references/layout-rules.md)")
 
 
+IMAGE_OUTPUT = r"(?:FindMainOutput\s*\([^)]*\)|\.Output\b|FindOutput\s*\(\s*['\"]Output['\"]\s*\))"
+
+
+def guard_image_reads(op, args):
+    """Refuse scripted reads of a node's image/3D output. 2026-12-02: `FindMainOutput(1):GetValue(f)` on a
+    graph with broken Loaders crashed Resolve 21.2 (signal 11 in DoMaskTransform); `GetValue(t):Save()` crashed
+    it before. Number outputs (FindOutput("Position")) and input reads stay allowed. Check pictures with
+    still / stills (frame export) instead."""
+    if op != "fusion_run":
+        return
+    code = args.get("run", "")
+    if not isinstance(code, str):
+        return
+    if code.startswith("@lua:"):
+        code = Path(code[5:]).expanduser().read_text(encoding="utf-8")
+    elif "\n" not in code and code.endswith(".lua") and Path(code).expanduser().is_file():
+        code = Path(code).expanduser().read_text(encoding="utf-8")
+    names = set(re.findall(r"\b(\w+)\s*=\s*[\w.:]*" + IMAGE_OUTPUT, code))
+    direct = re.search(IMAGE_OUTPUT + r"\s*:\s*GetValue\s*\(", code)
+    via = next((n for n in names if re.search(r"\b" + re.escape(n) + r"\s*:\s*GetValue\s*\(", code)), None)
+    if direct or via or re.search(r"GetValue\s*\([^)]*\)\s*:\s*Save\s*\(", code):
+        raise ValueError("reading a node's image output (Output:GetValue) is blocked: it crashes Resolve when a "
+                         "Loader is broken (2026-12-02). Check the picture with still / stills, and wiring with links "
+                         "(skills/resolve-bridge/references/freezes-and-crashes.md)")
+
+
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".exr", ".dpx", ".tga", ".bmp", ".webp", ".psd"}
+
+
+def bad_loader_files(text):
+    """Loader files in comp/setting text that Fusion can't load: a missing file, or a lone still whose name ends
+    in digits (Fusion reads them as a frame number and looks for e.g. Basins_b7d363b0000000000000000.png,
+    2026-12-02). A real numbered sequence (two or more files with the same prefix) is fine."""
+    bad = []
+    for name in sorted(set(re.findall(r'\bFilename\s*=\s*"([^"]+)"', text))):
+        path = Path(name).expanduser()
+        if not path.is_absolute():
+            bad.append(f"{name} (relative: Resolve can't open it; use an absolute path)")
+            continue
+        if not path.exists():
+            bad.append(f"{name} (missing)")
+            continue
+        m = re.match(r"(.*?)(\d+)$", path.stem)
+        if m and path.suffix.lower() in IMAGE_EXT:
+            frames = [p for p in path.parent.iterdir()
+                      if p.suffix.lower() == path.suffix.lower() and re.fullmatch(re.escape(m.group(1)) + r"\d+", p.stem)]
+            if len(frames) < 2:
+                bad.append(f"{name} (a still ending in digits: Fusion reads it as a frame number; end the name in _still)")
+    return bad
+
+
+def guard_loader_files(op, args):
+    """Refuse pastes and comp imports whose Loaders would fail: rendering a graph with a failing Loader is
+    what crashed Resolve on 2026-12-02."""
+    texts = []
+    if op in {"fusion_place_paste", "fusion_paste"} and isinstance(args.get("settings"), str):
+        s = args["settings"]
+        if s.startswith("@text:"):
+            s = Path(s[6:]).expanduser().read_text(encoding="utf-8")
+        elif "{" not in s:
+            s = Path(s).expanduser().read_text(encoding="utf-8")
+        texts.append(s)
+    if op == "fusion_run":   # ImportFusionComp(ctx.args.path): check every .comp/.setting file handed to the run
+        for v in list(args.values()) + list((args.get("args") or {}).values()):
+            if isinstance(v, str) and v.endswith((".comp", ".setting")) and Path(v).expanduser().is_file():
+                texts.append(Path(v).expanduser().read_text(encoding="utf-8", errors="replace"))
+    bad = [b for t in texts for b in bad_loader_files(t)]
+    if bad:
+        raise ValueError("Loader files Fusion can't load (nothing was changed): " + "; ".join(bad))
+
+
 def call(op: str, args: dict, timeout: float, quiet: bool = False) -> dict:
     # One guard around all paths, including Python layout wrappers and their nested calls.
     target = args
     if op == "fusion_run":
-        extra = args.get("args", {})
-        if not isinstance(extra, dict):
-            raise ValueError("fusion_run args must be a dict")
+        extra = check_run_args(args.get("args", {}))
         target = {**args, **extra}
     guard_native_changes(op, target)
+    guard_image_reads(op, target)
+    guard_loader_files(op, target)
     outer = _snapshot_depth.get() == 0
     token = _snapshot_depth.set(_snapshot_depth.get() + 1)
     try:
@@ -288,16 +375,14 @@ def call(op: str, args: dict, timeout: float, quiet: bool = False) -> dict:
 
 def _call_without_snapshot(op: str, args: dict, timeout: float, quiet: bool = False) -> dict:
     if op == "fusion_run":
-        extra = args.get("args", {})
-        if not isinstance(extra, dict):
-            raise ValueError("fusion_run args must be a dict")
+        extra = check_run_args(args.get("args", {}))
         # Match MCP precedence, while preserving the original nested mapping.
         args = {**args, **extra, "args": extra}
     guard_native_changes(op, args)
     if op in {"fusion_place_paste", "fusion_tidy"}:
         return {"ok": True, "result": layout_call(op, args, timeout)}
     if op == "fusion_stack":
-        return {"ok": True, "result": _fusion_stack(args["item"], args["merge"], bool(args.get("group")), args.get("name"))}
+        return {"ok": True, "result": _fusion_stack(args["item"], args["merge"], bool(args.get("group")), args.get("name"), args.get("big_group_reason"))}
     if op == "pack_section":
         return {"ok": True, "result": pack_section(**args)}
     if op == "timeline_focus":
@@ -502,6 +587,9 @@ def layout_call(op, args, timeout=60):
         elif "{" not in settings:
             settings = Path(settings).expanduser().read_text(encoding="utf-8")
         incoming = layout.parse(settings)
+        too_big = layout.too_big_groups(incoming, reason=args.get("big_group_reason"), item=args["item"])   # rule 10
+        if too_big:
+            raise ValueError(too_big)
         duplicates = set(comp) & set(incoming)
         if duplicates:
             raise ValueError("pasted names already exist: " + ", ".join(sorted(duplicates)))
@@ -533,8 +621,18 @@ def layout_call(op, args, timeout=60):
         after = exported()
         missing = sorted(n for n in set(incoming)-set(after) if "pos" in incoming[n])   # curves may be renamed
         if missing:
-            raise RuntimeError("paste incomplete: " + ", ".join(missing) + "; another clip on a higher track may own the Fusion page")
-        # wire while pasting ("Consumer.Input=Source"), then follow the comp's saved layout plan
+            raise RuntimeError("paste incomplete: " + ", ".join(missing) + "; most often a group is open in Fusion's node editor (show the top level, paste again); else another clip on a higher track owns the Fusion page")
+        pasted_top = [n for n, t in incoming.items() if t["parent"] is None and "pos" in t]
+        # Fusion pastes into the group that is open in the node editor (2026-12-02: ESP_Flag landed inside
+        # SAU_Border_Highlight_Group): take it out again and say so
+        nested = [n for n in pasted_top if after.get(n, {}).get("parent")]
+        if nested:
+            request("fusion_delete", dict(target, names=nested, label="Claude: remove paste that landed in a group"))
+            raise RuntimeError("paste landed inside group " + str(after[nested[0]]["parent"]) + " (it is open in Fusion's "
+                               "node editor) and was removed again: show the comp's top level and paste again")
+        # wire while pasting ("Consumer.Input=Source"); then place ONLY the pasted nodes next to what they feed.
+        # Existing nodes never move on a paste (2026-12-02: re-tidying the whole comp scrambled the map app's
+        # SAU stack; user: "every time you are adding new components ... it's gonna make things messy").
         wired = []
         for spec in args.get("connect") or []:
             dst_in, src = spec.split("=", 1)
@@ -545,17 +643,26 @@ def layout_call(op, args, timeout=60):
             request("fusion_run", dict(target, run=code, label="Claude: connect " + spec))
             wired.append(spec)
         pasted = sorted(set(after) - set(comp))
+        tidied = False
+        if wired:
+            after = exported()
+            new_top = {n: after[n] for n in pasted_top if n in after}
+            stationary = {n: t for n, t in after.items() if n not in new_top}
+            moved = layout.place_new(stationary, new_top)
+            simulated = {n: dict(t, pos=moved.get(n, t.get("pos"))) if "pos" in t else t for n, t in after.items()}
+            if moved and not (layout_faults(layout.check(simulated)) - layout_faults(before)):
+                request("fusion_set_positions", dict(target, label="Claude: place pasted nodes",
+                                                     positions={n: [(x-55)/110, (y-16.5)/33] for n, (x, y) in moved.items()}))
+                after = exported(); positions = moved; tidied = True
+        issues = layout.check(after)
         try:
-            tidied = retidy(args["item"], [n for n, t in incoming.items() if t["parent"] is None and "pos" in t], timeout) if wired else None
-            if wired:
-                after = exported()
-            issues = layout.check(after)
             refuse_new_faults(before, issues, "paste")
-        except (RuntimeError, ValueError) as exc:
-            rule = str(exc).replace(" (nothing was moved)", "").replace("nothing was changed", "paste already applied")
-            raise RuntimeError("pasted, tidy refused: " + rule + "; pasted: " + ", ".join(pasted)) from exc
+        except RuntimeError as exc:
+            rule = str(exc).replace("Undo it (Cmd+Z in Fusion) or run fusion_tidy. ", "")
+            raise RuntimeError("pasted (existing nodes untouched), but the new nodes break a layout rule: " + rule
+                               + "; pasted: " + ", ".join(pasted)) from exc
         return {"pasted": result.get("pasted", True), "positions": positions, "connected": wired,
-                "tidied": bool(tidied), "issues": issues}
+                "tidied": tidied, "issues": issues}
     if op == "fusion_tidy":
         plan = layout_plan(args["item"], args.get("lane"), args.get("stacks")) if (args.get("lane") or args.get("stacks")) \
             else layout_plan(args["item"])
@@ -623,7 +730,14 @@ def layout_call(op, args, timeout=60):
                                    groups=",".join(names), allow_native=True))
         flipped = names
     issues = layout.check(exported())
-    refuse_new_faults(before, issues, "tidy")
+    try:
+        refuse_new_faults(before, issues, "tidy")
+    except RuntimeError as exc:
+        # a refused tidy must not leave the comp moved (2026-12-02: it did, and scrambled a map app stack)
+        old = {n: comp[n]["pos"] for n in positions if "pos" in comp.get(n, {})}
+        request("fusion_set_positions", dict(target, label="Claude: undo refused tidy",
+                                             positions={n: [(x-55)/110, (y-16.5)/33] for n, (x, y) in old.items()}))
+        raise RuntimeError(str(exc).replace("Undo it (Cmd+Z in Fusion) or run fusion_tidy. ", "Moves undone. ")) from exc
     return {"positions": positions, "flipped": flipped, "issues": issues}
 
 
@@ -635,8 +749,8 @@ def keys(item, prefix=""):
     return call("keys", {"item": item, "prefix": prefix}, 30)
 
 
-def fusion_place_paste(item, settings, label="Claude: place paste"):
-    return call("fusion_place_paste", dict(item=item, settings=settings, label=label), 60)["result"]
+def fusion_place_paste(item, settings, label="Claude: place paste", big_group_reason=None):
+    return call("fusion_place_paste", dict(item=item, settings=settings, label=label, big_group_reason=big_group_reason), 60)["result"]
 
 
 def fusion_delete(item, names, label="Claude: delete nodes", bridge=False):
@@ -676,11 +790,11 @@ if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
 
 
-def fusion_stack(item, merge, group=False, name=None):
-    return call("fusion_stack", dict(item=item, merge=merge, group=group, name=name), 60)["result"]
+def fusion_stack(item, merge, group=False, name=None, big_group_reason=None):
+    return call("fusion_stack", dict(item=item, merge=merge, group=group, name=name, big_group_reason=big_group_reason), 60)["result"]
 
 
-def _fusion_stack(item, merge, group=False, name=None):
+def _fusion_stack(item, merge, group=False, name=None, big_group_reason=None):
     """Lay out a merge and every node that feeds it; group=True packs them into one fitted group.
     You only name the merge (user's idea, 2026-11-27)."""
     try:
@@ -692,6 +806,11 @@ def _fusion_stack(item, merge, group=False, name=None):
     plan_before = layout_plan(item)
     before = layout.check(layout.parse(text_before))
     plan = layout.stack_plan(text_before, merge, group, name)
+    if group:   # rule 10, before the group is made
+        too_big = layout.too_big_groups({plan["group"]: {"group": {}}, **{m: {"pos": (0, 0), "parent": plan["group"]} for m in plan["members"]}},
+                                        reason=big_group_reason, what="fusion_stack", item=item)
+        if too_big:
+            raise ValueError(too_big)
     if not group:
         answer = call("fusion_set_positions", {"item": item, "positions": {n: [gx, gy] for n, (gx, gy) in plan["positions"].items()},
                                                "label": "Claude: stack " + merge}, 60)
@@ -753,12 +872,12 @@ def pack_section_summary(result, brief=False):
 def pack_section(timeline, start, end, name, handles=20, brief=False):
     """Pack [start, end) in absolute timeline frames; audio stays on the parent.
 
-    Currently restricted to the explicitly authorized test timeline. Every Lua
+    The timeline must be named explicitly (main timeline or a test copy). Every Lua
     call restores the previous current timeline, including apply/still failures.
     Missing source handles use isolated, neutral-Inspector held-frame PNGs.
     """
-    if not isinstance(timeline, str) or not timeline.endswith("- test"):
-        raise ValueError("pack_section is restricted to test timelines (names ending - test)")
+    if not isinstance(timeline, str) or not timeline.strip():
+        raise ValueError("pack_section needs the timeline named explicitly")
     if any(type(x) is not int for x in (start, end, handles)) or start >= end or handles < 0:
         raise ValueError("start/end must be integer [start, end); handles must be a nonnegative integer")
     if not isinstance(name, str) or not name.strip():

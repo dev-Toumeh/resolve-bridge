@@ -25,7 +25,7 @@ def test_pack_refusal_never_captures_or_applies(monkeypatch):
     assert len(seen) == 1 and seen[0][1]['action'] == 'plan'
 
 
-@pytest.mark.parametrize('timeline,start,end,handles', [('Timeline 1',100,200,20), ('Timeline 1 - test',200,100,20), ('Timeline 1 - test',100,200,-1)])
+@pytest.mark.parametrize('timeline,start,end,handles', [('',100,200,20), ('Timeline 1',200,100,20), ('Timeline 1 - test',100,200,-1)])
 def test_pack_guard_before_live_access(monkeypatch,timeline,start,end,handles):
     monkeypatch.setattr(client, 'call', lambda *a: pytest.fail('live call before guard'))
     with pytest.raises(ValueError): client.pack_section(timeline,start,end,'x',handles)

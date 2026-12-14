@@ -28,7 +28,7 @@ def test_voice_output_folder(tmp_path, monkeypatch, out_override):
     audio = tmp_path/'audio'/'voice.wav'; audio.parent.mkdir()
     clips = tmp_path/'clips.json'; clips.write_text(__import__('json').dumps([{'file': str(audio)}]))
     output = tmp_path/'result' if out_override else audio.parent
-    argv = ['voice_timing', str(audio), str(clips)]
+    argv = ['voice_timing', str(audio), str(clips), '--fps', '24']
     if out_override: argv += ['--out', str(output)]
     monkeypatch.setattr(sys, 'argv', argv)
     monkeypatch.setattr(voice, 'transcribe', lambda *args: [])
@@ -49,8 +49,10 @@ def test_pack_pixel_metrics(tmp_path):
 
 def test_pack_canonical_suffix(monkeypatch):
     monkeypatch.setattr(client, 'call', lambda *args: pytest.fail('must refuse before access'))
-    with pytest.raises(ValueError, match='ending - test'):
-        client.pack_section('Timeline - pack test', 0, 10, 'section')
+    with pytest.raises(ValueError, match='named explicitly'):
+        client.pack_section('', 0, 10, 'section')
+    with pytest.raises(ValueError, match='named explicitly'):
+        client.pack_section(None, 0, 10, 'section')
 
 
 def test_check_comp_2d_and_3d():
@@ -70,10 +72,13 @@ def test_voice_maps_only_matching_source_splits_and_speed(tmp_path):
              clip(tmp_path/'other'/'voice.wav', 900, 924, 0, 24),
              dict(start=999, end=1023, sourceStart=0, sourceEnd=24)]
     words = [dict(word='split', start=.5, end=1.5)]
-    assert voice.map_words(words, clips, source) == [
+    assert voice.map_words(words, clips, source, 24) == [
         dict(word='split', start_frame=112, end_frame=124),
         dict(word='split', start_frame=200, end_frame=224)]
-    assert voice.map_words(words, clips, tmp_path/'missing.wav') == []
+    assert voice.map_words(words, clips, tmp_path/'missing.wav', 24) == []
+    # 60 fps timeline: same words land at 60 fps frames
+    clips60 = [clip(source, 100, 160, 0, 60)]
+    assert voice.map_words(words, clips60, source, 60) == [dict(word='split', start_frame=130, end_frame=160)]
 
 
 def test_python_flattens_args_before_guard_and_keeps_legacy(monkeypatch, tmp_path):

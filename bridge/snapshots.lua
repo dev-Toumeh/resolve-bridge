@@ -29,9 +29,14 @@ local function files(folder)
   pipe:close()
   return rows
 end
+local function isTool(args)
+  return type(args.item) == 'string' and args.item:sub(1, 5) == 'tool:'
+end
 local function context(env, args)
   assert(args.item ~= nil, 'name a timeline item (args.item)')
-  local item = env.timelineItem(args)
+  local item
+  if isTool(args) then item = env.compOf(args)
+  else item = env.timelineItem(args) end
   local p, tl = env.project(), env.timeline(args)
   local projectName = assert(env.safe(p.GetName, p), 'cannot read project name')
   local timelineName = assert(env.safe(tl.GetName, tl), 'cannot read timeline name')
@@ -58,7 +63,9 @@ local function active(env, item)
 end
 function M.snapshot(env, args)
   local item, folder = context(env, args)
-  local name, index = active(env, item)
+  local name, index
+  if isTool(args) then name = 'tool'
+  else name, index = active(env, item) end
   local ok = os.execute('mkdir -p ' .. quote(folder))
   assert(ok == 0 or ok == true, 'cannot create snapshot folder')
   local stamp, label = os.date('%Y%m%d-%H%M%S'), clean(args.label or 'manual')
@@ -69,7 +76,11 @@ function M.snapshot(env, args)
     if not f then break end
     f:close(); n = n + 1
   until false
-  assert(env.safe(item.ExportFusionComp, item, path, index), 'snapshot export failed: ' .. path)
+  if isTool(args) then
+    assert(env.safe(item.Save, item, path), 'snapshot export failed: ' .. path)
+  else
+    assert(env.safe(item.ExportFusionComp, item, path, index), 'snapshot export failed: ' .. path)
+  end
   local f = assert(io.open(path, 'rb'), 'snapshot export did not create a file')
   f:close()
   local rows = files(folder)
@@ -84,12 +95,19 @@ function M.list(env, args)
 end
 function M.rollback(env, args)
   local item, folder = context(env, args)
-  local previous, _, before = active(env, item)
+  local previous, before
+  if not isTool(args) then
+    local unused
+    previous, unused, before = active(env, item)
+  end
   local rows, wanted = files(folder), args.snapshot or 'latest'
   if wanted == 'latest' then wanted = rows[1] and rows[1].file end
   local found = false
   for _, row in ipairs(rows) do if row.file == wanted then found = true end end
   assert(found, 'snapshot not found for this item: ' .. tostring(wanted))
+  if isTool(args) then
+    error('rollback of tool: items is not supported yet; restore by hand: open ' .. folder .. '/' .. wanted .. ' in Fusion')
+  end
   -- Resolve 21.2 (live 2026-11-28): ImportFusionComp REPLACES the active comp in place (count stays 1), so the
   -- current state is first saved as a snapshot file: a rollback can itself be rolled back.
   local saved = M.snapshot(env, {item=args.item, label='before-rollback', keep_all=true})   -- never prune the target

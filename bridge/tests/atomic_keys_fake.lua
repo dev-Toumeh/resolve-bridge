@@ -57,4 +57,11 @@ assert(#removed == 1 and removed[1] == 222, 'stray not reported')
 local n = 0; for _ in pairs(keys) do n = n + 1 end
 assert(n == 2 and keys[212.5] and keys[1120], 'wrong keys')
 assert(keys[212.5].RH[1] == 307 and keys[212.5].RH[2] == -0.02, 'handles not restored: ' .. keys[212.5].RH[1])
+-- 4. a run that closes or replaces the comp (LoadProject / ImportFusionComp) succeeds; its error still shows
+local Unlock, EndUndo = c.Unlock, c.EndUndo
+run(function() c.Unlock, c.EndUndo = nil, nil end)
+c.Unlock, c.EndUndo = Unlock, EndUndo
+a = run(function() c.Unlock, c.EndUndo = nil, nil; error('late boom') end, false)
+c.Unlock, c.EndUndo = Unlock, EndUndo
+assert(a:find('late boom', 1, true) and a:find('closed or replaced', 1, true), a)
 print('ok')

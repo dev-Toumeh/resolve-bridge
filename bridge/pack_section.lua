@@ -2,12 +2,12 @@
 -- All range ends are exclusive, as returned by TimelineItem:GetEnd().
 return function(env, args)
   local p, tl, safe = env.project(), env.timeline(args), env.safe
-  assert(tl:GetName():match('%- test$') ~= nil, 'pack_section is restricted to test timelines (names ending - test)')
+  assert(type(args.timeline)=='string' and tl:GetName()==args.timeline, 'pack_section needs the timeline named explicitly')
   if args.action=='cleanup_hold' then
     assert(args.scratch and args.scratch.start>=tl:GetEndFrame()-args.scratch.duration, 'invalid hold cleanup')
     local previous=p:GetCurrentTimeline()
     local ok,why=pcall(function()
-      assert(p:SetCurrentTimeline(tl),'cannot select test timeline')
+      assert(p:SetCurrentTimeline(tl),'cannot select the timeline')
       local found={}
       for _,c in ipairs(tl:GetItemListInTrack('video',args.scratch.track) or {}) do
         if c:GetStart()==args.scratch.start and c:GetEnd()==args.scratch.start+args.scratch.duration then found[#found+1]=c end

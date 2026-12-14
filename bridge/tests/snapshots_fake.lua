@@ -105,4 +105,45 @@ assert(inplace.mode=='replaced' and #item.list==beforeCount, 'in-place import mu
 assert(item.imported:sub(-#target)==target, 'latest must be resolved before the before-rollback save')
 assert(inplace.kept_snapshot:find('_before-rollback',1,true), tostring(inplace.kept_snapshot))
 item.ImportFusionComp=realImport
+-- Tool targets use the real compOf lookup, without ever resolving a timeline item.
+local sourceFile=assert(io.open(arg[3], 'r'))
+local source=sourceFile:read('*a');sourceFile:close()
+local lookup=assert(source:match('(local function compOf%(args%).-)\n%-%- The compositions of a timeline item%.'))
+local toolComp={saves={}}
+function toolComp:FindTool(name) return name=='S4_China' and {} or nil end
+function toolComp:Save(path)
+  self.saves[#self.saves+1]=path
+  local f=assert(io.open(path,'wb'));f:write('tool snapshot');f:close();return true
+end
+local loaded={toolComp,toolComp} -- duplicate handles are one match
+local fu={GetCompList=function() return loaded end}
+local chunk=assert(loadstring(lookup..'\nreturn compOf'))
+setfenv(chunk,setmetatable({safe=safe,fu=fu},{__index=_G}))
+env.compOf=chunk()
+env.timelineItem=function(a)
+  assert(a.item:sub(1,5)~='tool:', 'tool target must not resolve a timeline item')
+  return item
+end
+local toolArgs={item='tool:S4_China',label='auto / fusion_run'}
+local exports,imports,loads,renames=#item.exports,item.imported,#item.loads,#item.renames
+local toolSnap=snapshots.snapshot(env,toolArgs)
+assert(toolSnap.item==toolArgs.item and toolSnap.comp_name=='tool')
+assert(toolSnap.path:match('/Timeline___1/tool_S4_China/[%d-]+_auto___fusion_run%.comp$'),toolSnap.path)
+assert(#toolComp.saves==1 and toolComp.saves[1]==toolSnap.path and #item.exports==exports)
+local toolRows=snapshots.list(env,toolArgs)
+assert(#toolRows==1 and toolRows[1].file==toolSnap.path:match('([^/]+)$') and toolRows[1].bytes==13)
+for _, wanted in ipairs({'latest',toolRows[1].file}) do
+  local ok,err=pcall(snapshots.rollback,env,{item=toolArgs.item,snapshot=wanted})
+  assert(not ok and err:find('rollback of tool: items is not supported yet; restore by hand: open '..toolSnap.path,1,true),tostring(err))
+end
+assert(#toolComp.saves==1 and #item.exports==exports and item.imported==imports)
+assert(#item.loads==loads and #item.renames==renames and #snapshots.list(env,toolArgs)==1,'rollback must not change anything')
+for _, operation in ipairs({snapshots.snapshot,snapshots.list,snapshots.rollback}) do
+  loaded={}
+  local ok,err=pcall(operation,env,toolArgs)
+  assert(not ok and err:find('no loaded comp contains S4_China',1,true),tostring(err))
+  loaded={toolComp,{FindTool=toolComp.FindTool}}
+  ok,err=pcall(operation,env,toolArgs)
+  assert(not ok and err:find('2 loaded comps contain S4_China',1,true),tostring(err))
+end
 print('Snapshot Lua checks passed')

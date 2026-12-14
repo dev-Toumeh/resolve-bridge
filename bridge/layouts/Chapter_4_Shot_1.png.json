@@ -1,0 +1,25 @@
+{
+ "lane": [
+  "Map_3D_Camera",
+  "Map_3D_Scene",
+  "Map_3D_Renderer",
+  "MediaOut1"
+ ],
+ "stacks": {
+  "Map": [
+   "Map_World_BG",
+   "Map_3D_World_BG",
+   "S1_ChinaDetail",
+   "S1_ChinaDetailPlane"
+  ],
+  "Paper and borders": [
+   "S1_Paper",
+   "S1_Borders"
+  ],
+  "China and stats": [
+   "S1_China",
+   "S1_Population",
+   "S1_Farmland"
+  ]
+ }
+}
