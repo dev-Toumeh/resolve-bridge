@@ -93,8 +93,11 @@ def test_python_flattens_args_before_guard_and_keeps_legacy(monkeypatch, tmp_pat
     assert original['X'] == 0
     with pytest.raises(ValueError, match='must be a dict'):
         client.call('fusion_run', {'run': 'return 1', 'args': []}, 1)
-    with pytest.raises(ValueError, match='native node changes'):
+    # args can't replace the call's own code, so native node calls can't slip in that way
+    with pytest.raises(ValueError, match='run is reserved'):
         client.call('fusion_run', {'run': 'return 1', 'args': {'run': "ctx.comp:AddTool('Blur')"}}, 1)
+    with pytest.raises(ValueError, match='native node changes'):
+        client.call('fusion_run', {'run': "ctx.comp:AddTool('Blur')"}, 1)
 
 
 def test_pack_summary_order_and_brief():

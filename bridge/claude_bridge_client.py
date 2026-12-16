@@ -199,14 +199,18 @@ def prune_backups(name, keep=BACKUP_KEEP):
     return len(copies[keep:])
 
 
-def keep_still(png: Path, max_dimension: int = 1600) -> dict:
-    """Keeps an image in snaps/ and makes a JPEG preview at most 1600 pixels wide/high."""
+# An image costs about width x height / 750 tokens and is re-read every turn: 1600 px ~1900, 1200 px ~1100 (vertical).
+PREVIEW_MAX = 1200
+
+
+def keep_still(png: Path, max_dimension: int = PREVIEW_MAX) -> dict:
+    """Keeps an image in snaps/ and makes a JPEG preview at most PREVIEW_MAX pixels wide/high."""
     SNAPS.mkdir(exist_ok=True)
     target = SNAPS / f"{time.strftime('%Y%m%d-%H%M%S')}-{png.name}"
     if png.resolve() != target.resolve():
         shutil.move(png, target)
     preview = target.with_suffix(".jpg")
-    subprocess.run(["sips", "-Z", str(max_dimension or 1600), "-s", "format", "jpeg", str(target), "--out", str(preview)],
+    subprocess.run(["sips", "-Z", str(max_dimension or PREVIEW_MAX), "-s", "format", "jpeg", str(target), "--out", str(preview)],
                    capture_output=True, check=True)
     return {"path": str(target), "preview": str(preview)}
 
@@ -781,7 +785,7 @@ def main(argv: list[str]) -> int:
         print(stop, file=sys.stderr)
         return 2
     if argv[0] == "still" and answer["ok"]:
-        answer["result"].update(keep_still(Path(answer["result"]["path"]), args.get("max_dimension", 1600)))
+        answer["result"].update(keep_still(Path(answer["result"]["path"]), args.get("max_dimension", PREVIEW_MAX)))
     print(json.dumps(answer.get("result") if answer["ok"] else {"error": answer["error"]}, indent=2, ensure_ascii=False))
     return 0 if answer["ok"] else 1
 

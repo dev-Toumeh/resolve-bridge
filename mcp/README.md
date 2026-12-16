@@ -24,14 +24,16 @@ are provided by the **`davinci-resolve` MCP**.
 - The client opens a new Resolve connection for each request. `node_still` was removed on
   2026-10-29 because its temporary Saver renders preceded a Resolve crash on quit; use `snap` or `still`.
 
-Images live in `bridge/snaps/`; JPEG previews have a maximum dimension of 1600 pixels.
+Images live in `bridge/snaps/`; JPEG previews have a maximum dimension of 1200 pixels (`PREVIEW_MAX`).
+Long replies (dropped wires, layout issues, samples, big listings) are shortened; `full_reply` is the path of the
+complete JSON in `bridge/snaps/replies/` (newest 60 kept).
 Contact sheets use the requested `sheet` path. `bridge_status` reports `{running, product, version}`.
 
 `fusion_run.run` accepts Lua function code or a Lua file path; its optional `args` are merged
 into `ctx.args`. Use `fusion_place_paste` to add nodes and `fusion_delete` to remove
 nodes; raw `fusion_paste` is internal and is not an MCP tool. Each edit uses one undo block. `set_keys` accepts absolute handles, and `sample` returns a jump check.
 `read_values` reads only Number, Point, Text and FuID inputs. Large inspection replies are
-capped near 20,000 characters. A process lock serializes direct requests and screenshots.
+capped near 8,000 characters. A process lock serializes direct requests and screenshots.
 Fusion edits retain the client's 30-minute database backup policy.
 `CLAUDE_BRIDGE_PROJECTS` can override Studio's project-library directory.
 
@@ -129,4 +131,4 @@ Sound tools (no Resolve connection required):
 - `sfx_cues(add=None)` reads the active Frames project's cue sheet; pass a list of cue dicts to upsert (default status `proposed`), or `{id, delete:true}` to remove.
 - `sfx_generate(prompt, seconds=0, takes=1, influence=0.3, loop=False)` saves and indexes new ElevenLabs takes. Zero seconds means auto; explicit durations are 0.5–22 s, takes 1–4. Uses `ELEVENLABS_API_KEY` or `~/.config/elevenlabs/.env` and never returns the key. `FRAMES_SFX_LIB`, `FRAMES_SFX_LOG`, and `ELEVENLABS_API_URL` support isolated offline testing.
 
-After a Resolve update, run `.venv/bin/python bridge/tools/update_check.py` from the repo root: six live checks and newer API changelog sections; the version marker is saved only on success. `still` keeps the full PNG plus a 1600px preview by default; optional `max_dimension` caps both, and `roi=[x,y,w,h]` crops normalized fractions.
+After a Resolve update, run `.venv/bin/python bridge/tools/update_check.py` from the repo root: six live checks and newer API changelog sections; the version marker is saved only on success. `still` keeps the full PNG plus a 1200px preview by default; optional `max_dimension` caps both, and `roi=[x,y,w,h]` crops normalized fractions.

@@ -98,6 +98,24 @@ def test_large_tool_results_are_capped(tmp_path,monkeypatch):
         assert result["truncated"] is True
         assert "more characters; narrow the request" in result["note"]
         assert len(json.dumps(result,ensure_ascii=False)) <= 500
+        full=json.loads(Path(result["full_reply"]).read_text())
+        assert len(json.dumps(full)) > 500
+
+
+def test_long_lists_are_summarised_and_the_full_reply_is_saved(tmp_path,monkeypatch):
+    monkeypatch.setattr(server.bridge,"SNAPS",tmp_path)
+    wires=[{"input":f"M{n}.Background"} for n in range(300)]
+    short=server._tool_result("fusion_delete",{"deleted":["A"],"dropped_wires":wires})
+    assert short["deleted"]==["A"] and short["dropped_wires"]==wires[:8] and short["dropped_wires_total"]==300
+    assert json.loads(Path(short["full_reply"]).read_text())["dropped_wires"]==wires
+    small={"pasted":True,"issues":["one"]}
+    assert server._tool_result("fusion_place_paste",small)==small
+    rows=[{"frame":n,"value":n} for n in range(200)]
+    sample=server._tool_result("sample",{"samples":rows,"jumpCheck":{"atFrame":3}})["samples"]
+    assert len(sample)==12 and sample[0]==rows[0] and sample[-1]==rows[-1]
+    blocked=tmp_path/"file"; blocked.write_text("")
+    monkeypatch.setattr(server.bridge,"SNAPS",blocked)
+    assert server._tool_result("fusion_delete",{"dropped_wires":wires})["dropped_wires"]==wires
 
 
 def test_edits_are_backed_up_before_call(tmp_path,monkeypatch):

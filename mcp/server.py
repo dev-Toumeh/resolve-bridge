@@ -62,16 +62,53 @@ _frames_spec = importlib.util.spec_from_file_location("resolve_bridge_frames_cli
 frames_cli = importlib.util.module_from_spec(_frames_spec)
 _frames_spec.loader.exec_module(frames_cli)
 
-MAX_TOOL_RESULT_CHARS = 20_000
-CAPPED_TOOLS = {"fusion_export", "fusion_tools", "links", "sample"}
+# Every reply stays in the conversation and is re-read on each later turn, so long ones are kept on disk:
+# the reply holds a short version plus `full_reply`, the path of the complete JSON.
+MAX_TOOL_RESULT_CHARS = 8_000
+CAPPED_TOOLS = {"clips", "fusion_export", "fusion_tools", "keys", "links", "media", "read_values", "sample"}
+# Bookkeeping lists that were 70-95% of a reply (session logs, 2026-12): rows shown inline.
+SUMMARISED = {"fusion_delete": ("dropped_wires", 8), "fusion_place_paste": ("issues", 8),
+              "fusion_tidy": ("issues", 8), "fusion_stack": ("issues", 8), "sample": ("samples", 12)}
+REPLIES_KEPT = 60
 
 
-def _cap_result(result, limit=None):
+def _save_reply(name, result):
+    """Write the complete reply to snaps/replies and return its path; None when the disk refuses."""
+    try:
+        folder = Path(bridge.SNAPS) / "replies"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{time.time_ns()}-{name}.json"
+        path.write_text(json.dumps(result, ensure_ascii=False, default=str, indent=0), encoding="utf-8")
+        for old in sorted(folder.glob("*.json"))[:-REPLIES_KEPT]:
+            old.unlink(missing_ok=True)
+        return str(path)
+    except OSError:
+        return None
+
+
+def _summarise(name, result):
+    """Shorten the one long list of a reply; if the full reply can't be saved, keep it whole."""
+    field, shown = SUMMARISED.get(name, (None, 0))
+    rows = result.get(field) if isinstance(result, dict) else None
+    if not isinstance(rows, list) or len(rows) <= shown:
+        return result
+    path = _save_reply(name, result)
+    if path is None:
+        return result
+    if name == "sample":  # spread over the range, first and last included
+        rows_shown = [rows[round(i * (len(rows) - 1) / (shown - 1))] for i in range(shown)]
+    else:
+        rows_shown = rows[:shown]
+    return {**result, field: rows_shown, f"{field}_total": len(rows), "full_reply": path}
+
+
+def _cap_result(result, limit=None, name="reply"):
     """Bound large MCP replies while leaving ordinary structured replies intact."""
     limit = MAX_TOOL_RESULT_CHARS if limit is None else limit
     raw = json.dumps(result, ensure_ascii=False, default=str, separators=(",", ":"))
     if len(raw) <= limit:
         return result
+    path = _save_reply(name, result)
     keep = max(0, limit - 256)
     while True:
         omitted = len(raw) - keep
@@ -81,6 +118,7 @@ def _cap_result(result, limit=None):
             "content": raw[:keep],
             "charactersOmitted": omitted,
             "note": f"truncated, {omitted} more characters; narrow the request",
+            **({"full_reply": path} if path else {}),
         }
         excess = len(json.dumps(capped, ensure_ascii=False)) - limit
         if excess <= 0 or keep == 0:
@@ -89,7 +127,8 @@ def _cap_result(result, limit=None):
 
 
 def _tool_result(name, result):
-    return _cap_result(result) if name in CAPPED_TOOLS else result
+    result = _summarise(name, result)
+    return _cap_result(result, name=name) if name in CAPPED_TOOLS else result
 
 def _call(op, args):
     try:
@@ -147,7 +186,7 @@ DOCS = {
 "settings": "Read project settings.",
 "fusion_comps": "List an item's Fusion comps.", "fusion_tools": "List comp tools and links.",
 "read_values": "Read Number/Point/Text/FuID only; never read image/3D inputs.",
-"sample": "Sample a Number input and report its largest jump.",
+"sample": "Sample a Number input and report its largest jump; over 12 samples come back as 12 spread rows plus full_reply (file).",
 "links": "List a tool's input/output links.",
 "fusion_export": "Export a comp.",
 "fusion_run": "Run Lua for value, wiring and animation edits in one undo step. Native node changes are blocked: use fusion_place_paste to add nodes and fusion_delete to remove them. Never GetInput image/3D inputs.",
@@ -156,7 +195,7 @@ DOCS = {
 "subtitle_transcriptions": "Read per-source Studio transcriptions on an audio track; startMissing starts one source. Poll until its words are ready before changing timelines.",
 "subtitle_add_track": "Add and save a native subtitle track on the named current project/timeline; existing tracks are reused without changing clips.",
 "subtitle_textplus_apply": "Attach or update one editable Text+ caption overlay on a full-length video clip from exact frame-timed caption rows; preserves the existing MediaOut source.",
-"still": "Export a frame without seeking; full size file and 1600px JPEG preview by default. max_dimension explicitly caps file and preview; roi=[x,y,w,h] crops fractions. Older Resolve uses a self-restoring seek.",
+"still": "Export a frame without seeking; full size file and 1200px JPEG preview by default (read the preview). max_dimension explicitly caps file and preview; roi=[x,y,w,h] crops fractions. Older Resolve uses a self-restoring seek.",
 }
 
 REQUIRED = {"timeline_use":{"name"},"keys":{"item","prefix"},"pack_section":{"timeline","start","end","name"},"fusion_delete":{"item","names"},"fusion_place_paste":{"item","settings"},"fusion_tidy":{"item"},"fusion_stack":{"item","merge"},"timeline_focus":{"keep"},"read_values":{"tool"},"sample":{"tool","input_id","start","end"},"links":{"tool"},"fusion_run":{"run"},"set_keys":{"tool","input","keys"},"subtitle_add_track":{"expectedProject","expectedTimeline"},"subtitle_textplus_apply":{"expectedProject","expectedTimeline","item","captions"}}

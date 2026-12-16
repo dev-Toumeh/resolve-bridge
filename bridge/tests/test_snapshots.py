@@ -87,10 +87,14 @@ def test_python_wrapper_snapshots_once_and_quiet_suppresses_nested(transport, mo
     assert [name for name, _ in calls].count('fusion_snapshot') == (0 if quiet else 1)
 
 
-def test_nested_fusion_run_target_is_snapshotted(transport):
+def test_fusion_run_target_is_snapshotted_and_args_cannot_change_it(transport):
     calls, _, _ = transport
-    client.call('fusion_run', {'item': 'Wrong', 'args': {'item': 'Right', 'timeline': 'Named'}}, 1)
-    assert calls[1][1]['item'] == 'Right' and calls[1][1]['timeline'] == 'Named'
+    with pytest.raises(ValueError, match='item, timeline is reserved'):
+        client.call('fusion_run', {'item': 'Wrong', 'args': {'item': 'Right', 'timeline': 'Named'}}, 1)
+    calls.clear()
+    client.call('fusion_run', {'item': 'Right', 'timeline': 'Named'}, 1)
+    target = next(a for op, a in calls if op == 'fusion_snapshot')
+    assert target['item'] == 'Right' and target['timeline'] == 'Named'
 
 
 def test_tool_fusion_run_is_automatically_snapshotted(transport):

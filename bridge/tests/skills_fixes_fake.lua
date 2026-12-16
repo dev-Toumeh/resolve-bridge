@@ -58,7 +58,7 @@ assert(run('keys',{item='Inner.png',prefix='S1_'}):find('"truncated":true',1,tru
 c.Paste=function() end
 c.FindTool=function() return nil end
 local empty=run('fusion_paste',{item='Inner.png',settings='{Tools={Missing=Background{}}}'},false)
-assert(empty:find('another clip on a higher track may own the Fusion page',1,true),empty)
+assert(empty:find('another clip on a higher track owns the Fusion page',1,true),empty)
 -- Range overlap excludes touching endpoints; brief rows contain only five fields.
 inner.GetEnd=function() return 110 end
 parent.GetItemListInTrack=function() return {inner} end
