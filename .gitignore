@@ -14,3 +14,4 @@ frames/server.log
 *.bak
 bridge/voice_timing.csv
 bridge/voice_timing.json
+.playwright-mcp/
