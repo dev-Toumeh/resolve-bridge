@@ -112,18 +112,18 @@ bridge operations.
 
 ## Register after review
 
-Claude Code:
+Claude Code, from the repository folder:
 
 ```sh
-claude mcp add resolve-bridge --scope user -- ~/edit-projects/resolve-bridge/.venv/bin/python ~/edit-projects/resolve-bridge/mcp/server.py
+claude mcp add resolve-bridge --scope user -- "$PWD/.venv/bin/python" "$PWD/mcp/server.py"
 ```
 
 Codex, add to `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.resolve-bridge]
-command = "/Users/naseemtoumeh/edit-projects/resolve-bridge/.venv/bin/python"
-args = ["/Users/naseemtoumeh/edit-projects/resolve-bridge/mcp/server.py"]
+command = "/path/to/resolve-bridge/.venv/bin/python"
+args = ["/path/to/resolve-bridge/mcp/server.py"]
 ```
 
 Sound tools (no Resolve connection required):
