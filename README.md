@@ -3,15 +3,15 @@
 **Edit DaVinci Resolve by asking for what you want.**
 
 Resolve Bridge connects [Claude Code](https://claude.com/claude-code) or Codex to the project you have open in
-DaVinci Resolve Studio. You write a request in plain language. The assistant looks at your timeline, builds or changes
-the Fusion nodes, and checks the result, while you watch it happen in Resolve.
+DaVinci Resolve Studio (paid version; the normal free version doesn't support MCP). You write a request in plain
+language. The assistant looks at your timeline, builds or changes the Fusion nodes, and checks the result, while you watch it happen in Resolve.
 
 > "Add a title that says *Hello* to the Fusion composition on my timeline."
 
 You don't need to write code to use it, and you can keep editing the result by hand: everything it makes is normal
 Fusion nodes.
 
-<!-- Intro video goes here: replace this comment with a clickable preview image. -->
+https://github.com/user-attachments/assets/c6f4f85e-45ad-4a0d-9c60-98752fe7efa8
 
 ## What you can ask for
 
@@ -34,7 +34,7 @@ It also has tools for:
 ## What you need
 
 - A **Mac**. Windows and Linux are not supported yet.
-- **DaVinci Resolve Studio**, the paid version.
+- **DaVinci Resolve Studio** (paid version; the normal free version doesn't support MCP).
 - **Python 3.10 or newer**.
 - **Claude Code** or **Codex**.
 
@@ -81,6 +81,33 @@ You should get the name of your project back.
 3. Open the Fusion page to see the new nodes. Press **Cmd+Z** there to undo the edit.
 
 Try it on a test project or a copy first.
+
+## Works well with
+
+Resolve Bridge works on its own. Two companion projects add more to it:
+
+| Project | What it adds |
+|---|---|
+| [Video Skills](https://github.com/dev-Toumeh/video-skills) | Step-by-step guides and templates your assistant can follow for maps, camera moves, titles, subtitles and sound. |
+| [Map Generator](https://github.com/dev-Toumeh/map-davinci) | A local app that turns any country into satellite images, flags, borders and a Fusion scene ready to animate. |
+
+To use all three, put them next to each other under these folder names, so the guides find the tools:
+
+```text
+workspace/
+  resolve-bridge/   edits your open Resolve project
+  skills/           tells the assistant how to do each job
+  map-generator/    makes the maps
+```
+
+From inside `resolve-bridge`, run:
+
+```sh
+git clone https://github.com/dev-Toumeh/video-skills.git ../skills
+git clone https://github.com/dev-Toumeh/map-davinci.git ../map-generator
+```
+
+Then follow the README in each folder to set it up.
 
 ## Keeping your work safe
 
